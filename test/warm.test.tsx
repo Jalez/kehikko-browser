@@ -119,7 +119,7 @@ describe('a place kept ready', () => {
     await waitFor(() => expect(screen.queryByTestId('empty-space')).toBeNull())
     expect(screen.queryByTestId('reading-place')).toBeNull()
     expect(read.length).toBe(before.read)
-    expect(e.sent.slice(before.sent)).toEqual([{ t: 'place', key: '/work/p::epic:thesis/parts:method/kehikko:main', projectPath: '/work/p' }])
+    expect(e.sent.slice(before.sent)).toEqual([{ t: 'place', key: '/work/p::thesis/method:kehikot.browser', projectPath: '/work/p' }])
   })
 
   test('a page the host keeps hidden does not claim the browser; shown again, it does', async () => {

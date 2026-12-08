@@ -68,18 +68,20 @@ address; nothing here is Kehikot-specific).
   its page opens (the URL comes from the host's shared tracker reading,
   `tracker.get`). View › Follow picked issues, and the pinned button in the
   container header, stop and resume that.
-- **Keeps its view per kehikko.** View › Show (the page, the Console, the
+- **Keeps its view per space.** View › Show (the page, the Console, the
   Walkthroughs, Before and after) and Follow picked issues are kept by the host
-  for this container — this module on this kehikko — and are back after a
-  restart.
+  for this module in the space (its instance, protocol 2.133.0), whatever
+  kehikko shows it, and are back after a restart.
 - **Opens addresses handed to the canvas.** Another module's `address.open`
   (protocol 2.16.0), or an agent's `open_address` at the host's door, puts a web
   address in `context.address`; Browser says `reacts: ['address']`, so the host
   knows it shows pages, and opens each address once (by its `at`, kept with
   `state.set`), says who handed it over, and offers "Save address".
-- **Remembers the address per place.** A place is the space you stand in
-  (`context.space`, or an older host's epic and picked parts, which name the
-  same place) on one kehikko. Each place keeps its own address; arriving
+- **Remembers the address per place.** A place is the space you stand in, filed
+  under the protocol's instance key (`instanceKeyOf`, protocol 2.133.0), so a
+  kehikko swap shows the same page. Addresses an older release kept per kehikko
+  are found lazily: a space with none of its own opens the most recent one kept
+  for it on any kehikko, and nothing is deleted. Each place keeps its own address; arriving
   restores it. A place where nothing was shown shows the empty space — never
   the page of the place before — offering the pages used in the spaces around
   it, the project's running dev servers (only the ports the project names in

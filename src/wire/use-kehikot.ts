@@ -7,7 +7,7 @@ import { ID } from '../../manifest.ts'
 import type { View } from '@/view/panels'
 
 /**
- * What the host keeps for one container of this module — this module on one kehikko (`state.set`):
+ * What the host keeps for this module in a space — its instance, whatever kehikko shows it (`state.set`, protocol 2.133.0):
  * whether it follows picks, and which view is in front. Every write keeps the other keys.
  */
 export interface Kept {
@@ -38,11 +38,17 @@ export interface Host
    * host, which says only `epic` and `parts`. Optional, so a screen renders in a test without it.
    */
   space?: { path: readonly { id: string }[]; picked?: readonly string[] } | null
+  /**
+   * 2.133.0. The instance this context is for (`context.instance`): this module in the space. What it
+   * keeps for a place is filed under its key (`instanceKeyOf`). Absent from an older host and in a test.
+   */
+  instance?: { key: string } | null
 }
 
 export function useKehikot(events: HostEvents = {}): Host {
   const host = useHost<Kept>(ID, events)
   const trackerAt = host.context?.tracker?.at ?? null
   const space = host.context?.space ?? null
-  return useMemo(() => ({ ...host, trackerAt, space }), [host, trackerAt, space])
+  const instance = host.context?.instance ?? null
+  return useMemo(() => ({ ...host, trackerAt, space, instance }), [host, trackerAt, space, instance])
 }

@@ -72,6 +72,7 @@ function host(over: Partial<Host> = {}): Host & { said: unknown[][]; kept: Kept 
     project: 'Kehikko',
     projectPath: '/work/kehikko',
     epic: 'browser',
+    space: { path: [{ id: 'browser' }] },
     theme: 'light',
     selection: [],
     parts: [],
@@ -160,9 +161,29 @@ describe('the page', () => {
         return Promise.resolve({ url: 'https://example.org/remembered', title: '', at: '', key })
       },
     })
-    render(<Browser host={host({ parts: [{ id: 'p1', heading: 'One', refs: [], picked: true }] })} api={api} makeStream={s.make} />)
+    render(<Browser host={host({ parts: [{ id: 'p1', heading: 'One', refs: [], picked: true }], space: { path: [{ id: 'browser' }, { id: 'p1' }] } })} api={api} makeStream={s.make} />)
     await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: 'https://example.org/remembered' }))
-    expect(asked[0]).toBe('epic:browser/parts:p1/kehikko:main')
+    /* The space's instance key (protocol 2.133.0): no kehikko in it. */
+    expect(asked[0]).toBe('browser/p1:kehikot.browser')
+  })
+
+  test('a kehikko swap keeps the space’s place: the same instance key, not read again, not covered (protocol 2.133.0)', async () => {
+    const s = fakeStream()
+    const asked: string[] = []
+    const api = fakeApi({
+      place: (_p, key) => {
+        asked.push(key)
+        return Promise.resolve({ url: 'https://example.org/remembered', title: '', at: '', key })
+      },
+    })
+    const h = host({ instance: { key: 'browser:kehikot.browser' } })
+    const { rerender } = render(<Browser host={h} api={api} makeStream={s.make} />)
+    await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: 'https://example.org/remembered' }))
+    await act(async () => rerender(<Browser host={{ ...h, kehikko: { id: 2, name: 'Wide', key: 'wide' }, instance: { key: 'browser:kehikot.browser' } }} api={api} makeStream={s.make} />))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(asked).toEqual(['browser:kehikot.browser'])
+    expect(screen.queryByTestId('reading-place')).toBeNull()
+    expect(s.sent.filter((m) => m.t === 'go')).toHaveLength(1)
   })
 
   test('a page shown after arrival is recorded at the place', async () => {
@@ -172,7 +193,7 @@ describe('the page', () => {
     await new Promise((r) => setTimeout(r, 10))
     act(() => s.events().page?.({ url: 'https://github.com/x', title: 'X', canBack: false, canForward: false, loading: false }))
     await waitFor(() => expect(api.recorded.length).toBe(1), { timeout: 3000 })
-    expect(api.recorded[0]).toEqual(['/work/kehikko', 'epic:browser/kehikko:main', 'https://github.com/x', 'X'])
+    expect(api.recorded[0]).toEqual(['/work/kehikko', 'browser:kehikot.browser', 'https://github.com/x', 'X'])
   })
 
   test('an address handed to the canvas opens once, says who asked, and can be saved', async () => {
