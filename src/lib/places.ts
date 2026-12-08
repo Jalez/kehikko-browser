@@ -67,6 +67,12 @@ export const MAX_PLACES = 400
 
 const PROJECT = 'project'
 
+/** A space's instance key of THIS module: an older key such as `epic:x` reads as an instance key of a module `x`, and is not one. */
+const ownInstance = (key: string) => {
+  const instance = readInstanceKey(key)
+  return instance && instance.module === ID ? instance : null
+}
+
 const sorted = (ids: readonly string[]) => [...new Set(ids)].sort().join(',')
 
 /**
@@ -105,12 +111,12 @@ export function olderKey(place: Place): string {
 export function restoreFrom(places: Places, key: string): (Visit & { key: string }) | null {
   const own = visitAt(places, key)
   if (own) return { ...own, key }
-  const instance = readInstanceKey(key)
+  const instance = ownInstance(key)
   if (!instance) return null
   const space = instance.space.join('/')
   let found: (Visit & { key: string }) | null = null
   for (const [older, visit] of Object.entries(places)) {
-    if (readInstanceKey(older) || typeof visit?.url !== 'string') continue
+    if (ownInstance(older) || typeof visit?.url !== 'string') continue
     if (spaceOfKey(older).ids.join('/') !== space) continue
     if (!found || visit.at > found.at) found = { ...visit, key: older }
   }
@@ -141,7 +147,7 @@ export function isPlaceKey(key: unknown): key is string {
 
 /** The space a key stands in, as a path of ids (and picked children), without its kehikko. Pure. */
 export function spaceOfKey(key: string): { ids: string[]; picked: string[] } {
-  const instance = readInstanceKey(key)
+  const instance = ownInstance(key)
   if (instance) return { ids: instance.space, picked: [] }
   let ids: string[] = []
   let picked: string[] = []
@@ -196,12 +202,6 @@ export function suggestionsFor(places: Places, key: string, most = 6): Suggestio
   const nearby = take(all.filter((one) => near(spaceOfKey(one.key))))
   const recent = take(all)
   return { nearby, recent }
-}
-
-/** A space's instance key of THIS module: an older key such as `epic:x` reads as an instance key of a module `x`, and is not one. */
-const ownInstance = (key: string) => {
-  const instance = readInstanceKey(key)
-  return instance && instance.module === ID ? instance : null
 }
 
 /**
