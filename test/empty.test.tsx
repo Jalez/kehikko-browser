@@ -111,27 +111,20 @@ describe('switching to a place with nothing shown', () => {
     await journey(
       host({ space: space('thesis', 'method') }),
       host({ space: space('thesis', 'results', 'figures') }),
-      'epic:thesis/parts:method/kehikko:main',
-    )
-  })
-
-  test('an older host saying only the epic and its parts: the same', async () => {
-    await journey(
-      host({ parts: [{ id: 'method', heading: 'Method', refs: [], picked: true }] }),
-      host({ parts: [{ id: 'results', heading: 'Results', refs: [], picked: true }] }),
-      'epic:thesis/parts:method/kehikko:main',
+      /* The space's instance key (protocol 2.133.0): no kehikko in it. */
+      'thesis/method:kehikot.browser',
     )
   })
 
   test('another epic with nothing shown is empty too, not what the project showed last', async () => {
-    await journey(host({ epic: 'thesis' }), host({ epic: 'talk', space: space('talk') }), 'epic:thesis/kehikko:main')
+    await journey(host({ epic: 'thesis', space: space('thesis') }), host({ epic: 'talk', space: space('talk') }), 'thesis:kehikot.browser')
   })
 
   test('while the new place is read, the last page is covered, never shown', async () => {
     const s = fakeStream()
     let answer: (v: null) => void = () => {}
     let first = true
-    const api = fakeApi('epic:thesis/kehikko:main', {
+    const api = fakeApi('thesis:kehikot.browser', {
       place: (_p, key) => {
         if (first) {
           first = false
@@ -140,12 +133,12 @@ describe('switching to a place with nothing shown', () => {
         return new Promise((r) => (answer = r))
       },
     })
-    const { rerender } = render(<Browser host={host()} api={api} makeStream={s.make} />)
+    const { rerender } = render(<Browser host={host({ space: space('thesis') })} api={api} makeStream={s.make} />)
     act(() => s.events().status?.({ state: 'ready', why: null, endpoint: null }))
     await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: PAGE }))
     act(() => s.events().page?.(page(PAGE)))
     act(() => s.events().frame?.({ data: '', width: 1, height: 1 }))
-    await act(async () => rerender(<Browser host={host({ epic: 'talk' })} api={api} makeStream={s.make} />))
+    await act(async () => rerender(<Browser host={host({ epic: 'talk', space: space('talk') })} api={api} makeStream={s.make} />))
     expect(screen.getByTestId('reading-place')).toBeTruthy()
     await act(async () => answer(null))
     await waitFor(() => expect(screen.getByTestId('empty-space')).toBeTruthy())

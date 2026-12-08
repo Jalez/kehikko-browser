@@ -1,28 +1,28 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isPlaceKey, placeKey, recordAt, restoreFrom, spaceOfKey, suggestionsFor, type Places } from '../src/lib/places.ts'
+import { isPlaceKey, olderKey, recordAt, restoreFrom, spaceOfKey, suggestionsFor, type Places } from '../src/lib/places.ts'
 
 const visit = (url: string, at = '2026-10-19T10:00:00.000Z') => ({ url, title: '', at })
 const sp = (ids: string[], picked: string[] = []) => ({ ids, picked })
 
 describe('the key of a place', () => {
   test('says the epic, the parts and the kehikko, parts sorted', () => {
-    expect(placeKey({ epic: 'browser', parts: ['b', 'a'], kehikko: 'review' })).toBe('epic:browser/parts:a,b/kehikko:review')
-    expect(placeKey({ epic: 'browser', parts: [], kehikko: 'main' })).toBe('epic:browser/kehikko:main')
-    expect(placeKey({ epic: null, parts: ['ignored-without-an-epic'], kehikko: 'main' })).toBe('kehikko:main')
-    expect(placeKey({ epic: null, parts: [], kehikko: null })).toBe('project')
+    expect(olderKey({ epic: 'browser', parts: ['b', 'a'], kehikko: 'review' })).toBe('epic:browser/parts:a,b/kehikko:review')
+    expect(olderKey({ epic: 'browser', parts: [], kehikko: 'main' })).toBe('epic:browser/kehikko:main')
+    expect(olderKey({ epic: null, parts: ['ignored-without-an-epic'], kehikko: 'main' })).toBe('kehikko:main')
+    expect(olderKey({ epic: null, parts: [], kehikko: null })).toBe('project')
   })
 
   test('a space an older host can name is the same key from either host', () => {
-    const old = (epic: string, parts: string[]) => placeKey({ epic, parts, kehikko: 'k' })
-    const now = (ids: string[], picked: string[] = []) => placeKey({ epic: 'ignored', parts: [], space: sp(ids, picked), kehikko: 'k' })
+    const old = (epic: string, parts: string[]) => olderKey({ epic, parts, kehikko: 'k' })
+    const now = (ids: string[], picked: string[] = []) => olderKey({ epic: 'ignored', parts: [], space: sp(ids, picked), kehikko: 'k' })
     expect(now(['thesis'])).toBe(old('thesis', []))
     expect(now(['thesis', 'method'])).toBe(old('thesis', ['method']))
     expect(now(['thesis'], ['b', 'a'])).toBe(old('thesis', ['a', 'b']))
   })
 
   test('deeper spaces are told apart, though an older host folds them into their depth-2 ancestor', () => {
-    const deep = (ids: string[], picked: string[] = []) => placeKey({ epic: null, parts: [], space: sp(ids, picked), kehikko: null })
+    const deep = (ids: string[], picked: string[] = []) => olderKey({ epic: null, parts: [], space: sp(ids, picked), kehikko: null })
     expect(deep(['t', 'r', 'figures'])).toBe('epic:t/space:t.r.figures')
     expect(deep(['t', 'r', 'tables'])).not.toBe(deep(['t', 'r', 'figures']))
     expect(deep(['t', 'r'], ['y', 'x'])).toBe('epic:t/space:t.r/picked:x,y')
@@ -30,8 +30,8 @@ describe('the key of a place', () => {
 
   test('every key it makes is one the server accepts, and nothing else is', () => {
     for (const key of [
-      placeKey({ epic: 'browser-module', parts: ['p-1', 'p-2'], kehikko: 'k1' }),
-      placeKey({ epic: null, parts: [], space: sp(['a', 'b', 'c'], ['d', 'e']), kehikko: 'k1' }),
+      olderKey({ epic: 'browser-module', parts: ['p-1', 'p-2'], kehikko: 'k1' }),
+      olderKey({ epic: null, parts: [], space: sp(['a', 'b', 'c'], ['d', 'e']), kehikko: 'k1' }),
     ])
       expect(isPlaceKey(key)).toBe(true)
     expect(isPlaceKey('__proto__')).toBe(false)
@@ -50,15 +50,15 @@ describe('the key of a place', () => {
 
 describe('restoring and recording', () => {
   test('a place restores only what was shown there: never a broader place, another space or the project', () => {
-    const key = placeKey({ epic: 'e', parts: ['a'], kehikko: 'k' })
+    const key = olderKey({ epic: 'e', parts: ['a'], kehikko: 'k' })
     const places: Places = { 'epic:e': visit('https://epic.example/'), 'epic:e/kehikko:k': visit('https://e.example/'), project: visit('https://project.example/') }
     expect(restoreFrom(places, key)).toBeNull()
     expect(restoreFrom({ ...places, [key]: visit('https://a.example/') }, key)).toMatchObject({ url: 'https://a.example/', key })
   })
 
   test('recording keeps the address at that place and nowhere else', () => {
-    const here = placeKey({ epic: 'e', parts: ['a'], kehikko: 'k' })
-    const there = placeKey({ epic: 'e', parts: ['b'], kehikko: 'k' })
+    const here = olderKey({ epic: 'e', parts: ['a'], kehikko: 'k' })
+    const there = olderKey({ epic: 'e', parts: ['b'], kehikko: 'k' })
     const after = recordAt({}, here, visit('https://a.example/'))
     expect(Object.keys(after)).toEqual([here])
     expect(restoreFrom(after, there)).toBeNull()
@@ -98,5 +98,37 @@ describe('what the empty space offers', () => {
     const got = suggestionsFor(places, 'kehikko:k', 3)
     expect(got.nearby).toEqual([])
     expect(got.recent).toHaveLength(3)
+  })
+})
+
+/* Protocol 2.133.0: a place is the space's instance, filed under the protocol's instance key, never the kehikko. */
+describe('a place is its space’s instance', () => {
+  test('instance keys are accepted and read back as their space', () => {
+    expect(isPlaceKey(':kehikot.browser')).toBe(true)
+    expect(isPlaceKey('thesis/method:kehikot.browser')).toBe(true)
+    expect(spaceOfKey('thesis/method:kehikot.browser')).toEqual({ ids: ['thesis', 'method'], picked: [] })
+    expect(spaceOfKey(':kehikot.browser')).toEqual({ ids: [], picked: [] })
+  })
+
+  test('a space with no entry of its own finds the most recent one an older release kept for it, on any kehikko; nothing moves', () => {
+    const places: Places = {
+      'epic:t/parts:m/kehikko:a': visit('https://older.example/', '2026-10-19T10:00:00.000Z'),
+      'epic:t/parts:m/kehikko:b': visit('https://newer.example/', '2026-10-20T10:00:00.000Z'),
+      'epic:t/kehikko:b': visit('https://epic.example/', '2026-10-21T10:00:00.000Z'),
+    }
+    const before = JSON.stringify(places)
+    expect(restoreFrom(places, 't/m:kehikot.browser')).toMatchObject({ url: 'https://newer.example/', key: 'epic:t/parts:m/kehikko:b' })
+    expect(restoreFrom(places, 't:kehikot.browser')).toMatchObject({ url: 'https://epic.example/' })
+    expect(restoreFrom(places, 'other:kehikot.browser')).toBeNull()
+    expect(JSON.stringify(places)).toBe(before)
+  })
+
+  test('the root space finds what the project kept, and the space’s own entry wins once it has one', () => {
+    const places: Places = { 'kehikko:k': visit('https://project.example/'), project: visit('https://older.example/', '2026-10-18T10:00:00.000Z') }
+    expect(restoreFrom(places, ':kehikot.browser')).toMatchObject({ url: 'https://project.example/' })
+    const after = recordAt(places, 't/m:kehikot.browser', visit('https://own.example/', '2026-10-01T10:00:00.000Z'))
+    expect(restoreFrom({ ...after, 'epic:t/parts:m/kehikko:k': visit('https://older.example/', '2026-10-30T10:00:00.000Z') }, 't/m:kehikot.browser')).toMatchObject({ url: 'https://own.example/' })
+    /* Recording writes the space's key and keeps every older entry. */
+    expect(Object.keys(after).sort()).toEqual(['kehikko:k', 'project', 't/m:kehikot.browser'])
   })
 })

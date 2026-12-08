@@ -758,7 +758,7 @@ export class Engine {
    * ------------------------------------------------------------------ */
 
   /**
-   * A viewer stands at a place (`key`, its project and space and kehikko): that place's own page is
+   * A viewer stands at a place (`key`, its project and the space's instance key): that place's own page is
    * shown, the one kept ready or a new blank one. `kept` says which. The page that was on screen is
    * frozen and kept, within what the settings and the machine allow.
    */

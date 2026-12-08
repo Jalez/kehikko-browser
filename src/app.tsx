@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Bookmark, Code, Copy, Pencil, RotateCw, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { footerDraws, headerItemsSchema, pickedParts, type HeaderItem, type PressValue } from 'kehikot-module-protocol'
+import { footerDraws, headerItemsSchema, instanceKeyOf, type HeaderItem, type PressValue } from 'kehikot-module-protocol'
 import { Cover, useKept, useServerStanding } from 'kehikot-module-protocol/client/react'
 
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,6 @@ import { addressToOpen, handedSaid, type Handed } from '@/lib/handed'
 import { FOOT, footerItems } from '@/lib/footer'
 import { LOADING_AT_MOST, LOADING_GRACE_MS, SHOW_ANYWAY, covering, failedPage, troubleOf, type Trouble } from '@/lib/loading'
 import { addressShown, alreadyOpening, alreadyShown, committed, failureFor, hostLoadingWords, painted, pickedOpening, startOpening, type Opening } from '@/lib/opening'
-import { placeKey } from '@/lib/places'
 import { EmptySpace } from '@/view/empty'
 import type { Saved } from '@/lib/saved'
 import { ConsoleView, RunsView, ShotsView, VIEWS, appendEntry, type View } from '@/view/panels'
@@ -22,6 +21,7 @@ import { Sheet } from '@/view/sheet'
 import { api as realApi, type Api, type Endpoint } from '@/wire/api'
 import { Stream, type ConsoleEntry, type Dialog, type Frame, type PageNotice, type PageState, type Placed, type Status } from '@/wire/stream'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
+import { ID } from '../manifest.ts'
 
 const isView = (value: unknown): value is View => VIEWS.some((one) => one.id === value)
 
@@ -532,23 +532,10 @@ export function Browser({
   }, [follow])
 
   /* ---------------- The address remembered per place. ---------------- */
-  /* A place is the space (2.89.0, `context.space`; from an older host its epic and picked parts, the same
-     place) on this kehikko. Each holds its own address; a place that holds none shows the empty space,
-     never the page of the place before it. */
-  const pickedIds = pickedParts(host.parts).map((part) => part.id)
-  const spaceIds = (host.space?.path ?? []).map((step) => step.id)
-  const spacePicked = host.space?.picked ?? []
-  const key = useMemo(
-    () =>
-      placeKey({
-        epic: host.epic,
-        parts: pickedIds,
-        space: spaceIds.length ? { ids: spaceIds, picked: spacePicked } : null,
-        kehikko: host.kehikko?.key ?? null,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [host.epic, pickedIds.join(','), spaceIds.join('.'), spacePicked.join(','), host.kehikko?.key],
-  )
+  /* A place is the space's instance (protocol 2.133.0, `instanceKeyOf`), whatever kehikko shows it: a
+     kehikko swap shows the same page. Each holds its own address; a place that holds none shows the empty
+     space, never the page of the place before it (`lib/places.ts`). */
+  const key = instanceKeyOf(host, ID)
   const placeId = projectPath ? `${projectPath}::${key}` : null
   const arrived = useRef<string | null>(null)
   /* How many picks and hand-overs had opened when this place was arrived at. Counted on arrival, not
@@ -637,11 +624,10 @@ export function Browser({
      kept by the host for this module, so a reload does not open it again. After the place's effect, so
      that one has counted `opened` before this bumps it. */
   const actedAt = useRef<string | null>(null)
-  /* Each kehikko has its own hand-overs and its own kept `addressAt`: read again when the kehikko changes. */
+  /* Each space's instance has its own kept `addressAt` (protocol 2.133.0): read again when the instance changes. */
   const actedOn = useRef<string | null | undefined>(undefined)
-  const kehikkoKey = host.kehikko?.key ?? null
-  if (actedOn.current !== kehikkoKey) {
-    actedOn.current = kehikkoKey
+  if (actedOn.current !== key) {
+    actedOn.current = key
     actedAt.current = null
   }
   if (actedAt.current === null && host.kept?.addressAt) actedAt.current = host.kept.addressAt

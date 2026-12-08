@@ -1,7 +1,23 @@
+import { INSTANCE_KEY, readInstanceKey } from 'kehikot-module-protocol'
+
 /**
  * The address this browser showed at each place, and what to show on arrival.
  *
- * A place is project › space › kehikko. The project is not in the key: the record is kept inside the
+ * ## A place is the space's instance (protocol 2.133.0)
+ *
+ * What a module holds for its container belongs to the SPACE, not the kehikko: a place is filed under the
+ * protocol's instance key (`instanceKeyOf(context, ID)`: the space's ids and this module,
+ * `billing/sign-in:kehikot.browser`, `:kehikot.browser` for the root), the same for every space. A kehikko
+ * swap shows the same page; picked children are not another place, the space they were picked in is.
+ *
+ * Older releases filed a place under their own spelling, below (`olderKey`), with the kehikko in it.
+ * Those entries are found lazily (`restoreFrom`): a space with no entry of its own shows the most recent
+ * address any of them kept for that space, on any kehikko, and its next visit is written under the
+ * space's key. Nothing is deleted; the older entries stay in the file as they were.
+ *
+ * ## The older spelling
+ *
+ * A place was project › space › kehikko. The project is not in the key: the record is kept inside the
  * project (`<project>/.kehikot/browser/places.json`). A space is what the host says in
  * `context.space` (protocol 2.89.0): its path of ids from the top-level space, and the children
  * picked out together. An older host says only the epic and its picked parts, which is the same
@@ -45,12 +61,13 @@ const PROJECT = 'project'
 const sorted = (ids: readonly string[]) => [...new Set(ids)].sort().join(',')
 
 /**
- * The one key of a place. Parts (and picked children) are sorted, so the same pick in another order
+ * How a place was spelled before it was its space's instance: read, never written (protocol 2.133.0
+ * files by `instanceKeyOf`). Parts (and picked children) are sorted, so the same pick in another order
  * is the same place. A top-level space, and a depth-2 space with nothing picked, are spelled as an
  * older host's epic and parts, so the record reads the same from either host; anything deeper
  * names its whole path.
  */
-export function placeKey(place: Place): string {
+export function olderKey(place: Place): string {
   const segments: string[] = []
   const ids = place.space?.ids ?? []
   const picked = place.space?.picked ?? []
@@ -71,10 +88,29 @@ export function placeKey(place: Place): string {
   return segments.length ? segments.join('/') : PROJECT
 }
 
-/** The visit kept at exactly this place, or null when nothing was shown here. */
+/**
+ * The visit kept at exactly this place, or null when nothing was shown here. For a space's instance key
+ * with no entry of its own, the most recent visit an older release kept for that same space (any kehikko,
+ * any children picked in it) — found lazily, never moved: nothing is written by reading.
+ */
 export function restoreFrom(places: Places, key: string): (Visit & { key: string }) | null {
+  const own = visitAt(places, key)
+  if (own) return { ...own, key }
+  const instance = readInstanceKey(key)
+  if (!instance) return null
+  const space = instance.space.join('/')
+  let found: (Visit & { key: string }) | null = null
+  for (const [older, visit] of Object.entries(places)) {
+    if (readInstanceKey(older) || typeof visit?.url !== 'string') continue
+    if (spaceOfKey(older).ids.join('/') !== space) continue
+    if (!found || visit.at > found.at) found = { ...visit, key: older }
+  }
+  return found
+}
+
+const visitAt = (places: Places, key: string): Visit | null => {
   const visit = Object.prototype.hasOwnProperty.call(places, key) ? places[key] : undefined
-  return visit && typeof visit.url === 'string' ? { ...visit, key } : null
+  return visit && typeof visit.url === 'string' ? visit : null
 }
 
 /** The record with this visit kept at this place, and nowhere else. Pure: the old record is untouched. */
@@ -86,16 +122,18 @@ export function recordAt(places: Places, key: string, visit: Visit, max = MAX_PL
   return Object.fromEntries(all.slice(0, max))
 }
 
-/** Whether a key looks like one `placeKey` makes, so a request cannot write arbitrary names. */
+/** Whether a key is a space's instance key or one `olderKey` made, so a request cannot write arbitrary names. */
 export function isPlaceKey(key: unknown): key is string {
   if (typeof key !== 'string') return false
-  if (key === PROJECT) return true
+  if (key === PROJECT || INSTANCE_KEY.test(key)) return true
   if (key.length > 1200) return false
   return key.split('/').every((segment) => /^(epic|parts|space|picked|kehikko):[A-Za-z0-9_.,:-]{1,1000}$/.test(segment))
 }
 
 /** The space a key stands in, as a path of ids (and picked children), without its kehikko. Pure. */
 export function spaceOfKey(key: string): { ids: string[]; picked: string[] } {
+  const instance = readInstanceKey(key)
+  if (instance) return { ids: instance.space, picked: [] }
   let ids: string[] = []
   let picked: string[] = []
   for (const segment of key.split('/')) {
