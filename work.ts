@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 import type { Engine } from './browser/engine.ts'
 import type { Entry } from './browser/console.ts'
@@ -118,11 +118,13 @@ export function finishRun(projectPath: string, kind: RunKind, id: string, given:
   const saved = saveRun(projectPath, ended.run)
   if (!saved.ok) return saved
   let comment: string | null = null
+  const folder = runFolder(projectPath, kind, id)
   if (kind === 'repro') {
-    const written = writeRecordFile(projectPath, 'repros', id, 'comment.md', `${reproComment(ended.run)}\n`)
+    /* Where the screenshots are, as the project spells it: the flat folder, or Root's on the tree of spaces. */
+    const where = folder.ok ? relative(realpathSync(projectPath), folder.value) : undefined
+    const written = writeRecordFile(projectPath, 'repros', id, 'comment.md', `${reproComment(ended.run, where)}\n`)
     if (written.ok) comment = written.value
   }
-  const folder = runFolder(projectPath, kind, id)
   return { ok: true, value: { run: ended.run, folder: folder.ok ? folder.value : '', comment } }
 }
 

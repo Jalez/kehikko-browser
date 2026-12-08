@@ -158,8 +158,8 @@ const VERDICT_WORDS: Record<Verdict, string> = {
   unclear: 'Unclear: see the steps.',
 }
 
-/** The evidence as an issue comment, in markdown: what was done, what happened, what the page said. Text only. */
-export function reproComment(run: Run): string {
+/** The evidence as an issue comment, in markdown: what was done, what happened, what the page said. Text only. `folder`: the run's, relative to the project. */
+export function reproComment(run: Run, folder = `.kehikot/browser/repros/${run.id}`): string {
   const verdict = run.outcome && run.outcome in VERDICT_WORDS ? VERDICT_WORDS[run.outcome as Verdict] : 'Not finished.'
   const fence = (s: string) => s.replace(/`/g, 'ˋ')
   const out = [`**${verdict}** ${run.summary}`.trim(), '', `Followed the steps in Kehikot's Browser (${run.steps.length} step${run.steps.length === 1 ? '' : 's'}).`, '']
@@ -170,6 +170,6 @@ export function reproComment(run: Run): string {
     for (const note of step.console) out.push(`   - Console ${note.level}: \`${fence(note.text.slice(0, 300))}\`${note.source ? ` (${fence(note.source)})` : ''}`)
     for (const note of step.network) out.push(`   - Request: \`${fence(note.text.slice(0, 300))}\``)
   }
-  out.push('', '<sub>Recorded with /browser-repro. Screenshots are kept in the project under .kehikot/browser/repros/' + run.id + '/.</sub>')
+  out.push('', '<sub>Recorded with /browser-repro. Screenshots are kept in the project under ' + folder + '/.</sub>')
   return out.join('\n')
 }

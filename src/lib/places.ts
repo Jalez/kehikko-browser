@@ -1,4 +1,6 @@
-import { INSTANCE_KEY, readInstanceKey } from 'kehikot-module-protocol'
+import { INSTANCE_KEY, instanceKey, readInstanceKey } from 'kehikot-module-protocol'
+
+import { ID } from '../../manifest.ts'
 
 /**
  * The address this browser showed at each place, and what to show on arrival.
@@ -18,12 +20,19 @@ import { INSTANCE_KEY, readInstanceKey } from 'kehikot-module-protocol'
  * ## The older spelling
  *
  * A place was project › space › kehikko. The project is not in the key: the record is kept inside the
- * project (`<project>/.kehikot/browser/places.json`). A space is what the host says in
+ * project (`places.json` in this module's folder). A space is what the host says in
  * `context.space` (protocol 2.89.0): its path of ids from the top-level space, and the children
  * picked out together. An older host says only the epic and its picked parts, which is the same
  * place spelled by the compatibility mapping (`epicPartsOf`): the epic is the top-level space, one
  * part is that child, several parts are the epic with those children picked. So both spell the
  * same key for every place an older host can name.
+ *
+ * ## On the tree of spaces
+ *
+ * Once the project's `.kehikot` mirrors the tree, each space keeps its own places in its own folder, and a key
+ * there is written WITHOUT its space (`keyInSpace`): `:kehikot.browser`, or an older key's kehikko and picked
+ * children. The space is the folder, so a space moved with its folder keeps its page; the whole key is made again
+ * from the space's path in the tree when it is read (`keyOfSpace`), so every rule below reads the same keys.
  *
  * Each place holds its OWN address and nothing else. A place nothing was shown at has nothing to
  * restore: Browser shows that nothing is shown there, never what another space, a broader one or the
@@ -187,4 +196,32 @@ export function suggestionsFor(places: Places, key: string, most = 6): Suggestio
   const nearby = take(all.filter((one) => near(spaceOfKey(one.key))))
   const recent = take(all)
   return { nearby, recent }
+}
+
+/** A space's instance key of THIS module: an older key such as `epic:x` reads as an instance key of a module `x`, and is not one. */
+const ownInstance = (key: string) => {
+  const instance = readInstanceKey(key)
+  return instance && instance.module === ID ? instance : null
+}
+
+/**
+ * A key split into the space it stands in and what is left, which is how the space's own file keeps it on the tree
+ * of spaces: a space's instance key leaves `:<module>`; an older key leaves its picked children and kehikko (or
+ * `project`). The inverse is `keyOfSpace`. The same at every depth, Root (`[]`) included. Pure.
+ */
+export function keyInSpace(key: string): { ids: string[]; rest: string } {
+  const instance = ownInstance(key)
+  if (instance) return { ids: instance.space, rest: instanceKey([], instance.module) }
+  const { ids, picked } = spaceOfKey(key)
+  const kehikko = key.split('/').find((segment) => segment.startsWith('kehikko:'))
+  const rest = [picked.length ? `picked:${sorted(picked)}` : null, kehikko ?? null].filter(Boolean).join('/')
+  return { ids, rest: rest || PROJECT }
+}
+
+/** The whole key of what a space's own file keeps under `rest`, the space being `ids`: `keyInSpace`'s inverse for what `spaceOfKey` reads. Pure. */
+export function keyOfSpace(ids: readonly string[], rest: string): string {
+  const instance = ownInstance(rest)
+  if (instance) return instanceKey([...ids], instance.module)
+  const kept = rest === PROJECT ? [] : [rest]
+  return ids.length ? [`space:${ids.join('.')}`, ...kept].join('/') : kept.join('/') || PROJECT
 }

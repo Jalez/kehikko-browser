@@ -1,5 +1,17 @@
 # Browser — notes for agents
 
+## Storage and the tree of spaces
+
+Project data only under the project's `.kehikot/`, built with the protocol's
+helpers (`store.ts`, `records.ts`). Once the host has moved a project to the tree
+(`projectOnTree`), each space's `places.json` is in its own `modules/browser/`,
+keyed without the space (`keyInSpace`/`keyOfSpace` in `src/lib/places.ts`), and
+everything that is the whole project's is Root's (`homeOf`). Every place of the
+project is the host's `spaces.tree` walked by the protocol's subtree core
+(`rooted`, `flatten`), never the folders, the same at every depth. The flat
+`.kehikot/browser/` moves in once, in `resolveProject` (`tree.ts`,
+`copyIntoTree`), switched by `moved.json`, the old folder kept.
+
 ## Releasing
 
 Kehikot installs and updates this module from its GitHub releases, not from `main`.

@@ -953,7 +953,7 @@ export async function answer(
   if (path === '/api/suggest' && method === 'GET') {
     const at = await resolveProject(query.get('projectPath'))
     if (!at.ok) return bad(at.error)
-    const read = suggestFor(at.path, query.get('key'))
+    const read = suggestFor(at.path, query.get('key'), at.tree?.tree ?? null)
     if (!read.ok) return bad(read.error)
     if (!suggestsIn(at.path)) return ok({ ok: true, nearby: [], recent: [], servers: [], off: true })
     const cdp = engine.endpoint()?.port
