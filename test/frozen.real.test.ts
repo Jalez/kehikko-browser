@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import { type Engine, UNLOAD_MARK, dirtyInPage, inPage } from '../browser/engine.ts'
 import { servePages } from '../bench/pages.ts'
+import { REAL } from './real-gate.ts'
 import { realEngine } from './real-server.ts'
 
 /**
@@ -9,7 +10,6 @@ import { realEngine } from './real-server.ts'
  * Chromium, so only when asked (`KEHIKOT_BROWSER_REAL=1`), in a throwaway profile, headless, on
  * loopback pages: the default suite never launches a browser.
  */
-const REAL = process.env.KEHIKOT_BROWSER_REAL === '1'
 
 describe.skipIf(!REAL)('a kept page out of sight, in a real browser', () => {
   let pages = { origin: '', stop: () => {} }

@@ -7,6 +7,7 @@ import { WebSocket } from 'ws'
 
 import { mintToken } from '../browser/cdp-proxy.ts'
 import type { Engine } from '../browser/engine.ts'
+import { REAL } from './real-gate.ts'
 import { httpGet, realEngine } from './real-server.ts'
 
 /**
@@ -14,7 +15,6 @@ import { httpGet, realEngine } from './real-server.ts'
  * (`KEHIKOT_BROWSER_REAL=1`; the `real browser` workflow sets it on GitHub's runners): the default suite never
  * launches a browser.
  */
-const REAL = process.env.KEHIKOT_BROWSER_REAL === '1'
 
 type Json = Record<string, unknown>
 

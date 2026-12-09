@@ -54,4 +54,9 @@ jobs:
       - name: The real-browser tests
         env:
           KEHIKOT_BROWSER_REAL: '1'
-        run: bun test test/cdp.real.test.ts test/frozen.real.test.ts
+        shell: bash
+        # A skipped test here is a gate that did not open, not a pass: the run fails on one.
+        run: |
+          set -o pipefail
+          bun test test/cdp.real.test.ts test/frozen.real.test.ts 2>&1 | tee real.log
+          if grep -q '(skip)' real.log; then echo "::error::The real-browser tests were skipped; KEHIKOT_BROWSER_REAL did not reach them."; exit 1; fi

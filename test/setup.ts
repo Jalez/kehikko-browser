@@ -1,3 +1,5 @@
+/* Read before the preload below drops it with every other `KEHIKOT_*` variable. */
+import './real-gate.ts'
 /* The shared test preload (protocol 2.104.0): the running app's environment never reaches a test. */
 import 'kehikot-module-protocol/testing/setup'
 
