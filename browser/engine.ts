@@ -49,6 +49,49 @@ export function profileDir(env: Env = process.env, platform: string = process.pl
   return join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'kehikot', 'browser-profile')
 }
 
+/**
+ * Where Chromium keeps its HTTP cache: the user's cache directory, never the profile — `~/Library/Caches/Kehikot/
+ * browser` (macOS), `$XDG_CACHE_HOME/kehikot/browser` or `~/.cache/kehikot/browser` (Linux), `%LOCALAPPDATA%\Kehikot\
+ * Cache\browser` (Windows), the place each system names for files a program can make again (Apple's File System
+ * Programming Guide, the XDG Base Directory Specification). `KEHIKOT_BROWSER_CACHE` overrides it.
+ *
+ * The profile keeps what a person would miss — cookies, logins, site storage — where it always was. The cache
+ * is what Chromium writes on nearly every page load, and on a work machine an antivirus scans each of those
+ * files; small (`DISK_CACHE_BYTES`), without the GPU shader cache, and in the one Kehikot cache folder IT can
+ * leave out of a scan, it costs a re-download at worst.
+ */
+export function diskCacheDir(env: Env = process.env, platform: string = process.platform): string {
+  if (env.KEHIKOT_BROWSER_CACHE) return env.KEHIKOT_BROWSER_CACHE
+  const home = env.HOME || homedir()
+  // kehikot-storage: allow the user's cache directory (macOS), for Chromium's HTTP cache; never project data
+  if (platform === 'darwin') return join(home, 'Library', 'Caches', 'Kehikot', 'browser')
+  // kehikot-storage: allow the user's cache directory (Windows), for Chromium's HTTP cache; never project data
+  if (platform === 'win32') return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Kehikot', 'Cache', 'browser')
+  // kehikot-storage: allow the user's cache directory (XDG), for Chromium's HTTP cache; never project data
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'kehikot', 'browser')
+}
+
+/** The most Chromium's HTTP cache may hold: enough for a page's own scripts and images, not the web's. */
+export const DISK_CACHE_BYTES = 32 * 1024 * 1024
+
+/**
+ * What Chromium is started with. The DevTools endpoint on 127.0.0.1 only; `--remote-allow-origins` names the
+ * endpoint's OWN origin and nothing else (without it Chrome refuses the DevTools frontend it serves itself,
+ * 403 on the socket, measured on Chrome 155); and the disk writes a page load makes kept small and out of
+ * the profile (`diskCacheDir`).
+ */
+export function launchArgs(port: number, size: Size, cacheDir: string): string[] {
+  return [
+    `--remote-debugging-port=${port}`,
+    '--remote-debugging-address=127.0.0.1',
+    allowOriginsArg(port),
+    `--window-size=${size.width},${size.height}`,
+    `--disk-cache-dir=${cacheDir}`,
+    `--disk-cache-size=${DISK_CACHE_BYTES}`,
+    '--disable-gpu-shader-disk-cache',
+  ]
+}
+
 /** Where the DevTools endpoint would like to be: five above this module's own port, unless `KEHIKOT_BROWSER_CDP_PORT` says. */
 export function preferredCdpPort(modulePort: number, env: Env = process.env): number {
   const said = Number(env.KEHIKOT_BROWSER_CDP_PORT)
@@ -316,6 +359,9 @@ export class Engine {
   private async launch(): Promise<BrowserContext> {
     const dir = profileDir(this.env)
     mkdirSync(dir, { recursive: true })
+    const cache = diskCacheDir(this.env)
+    /* The person's alone, as their browser's cache should be. */
+    mkdirSync(cache, { recursive: true, mode: 0o700 })
     const port = await freePortFrom(preferredCdpPort(this.modulePort(), this.env))
     const headless = this.env.KEHIKOT_BROWSER_HEADLESS !== '0'
     const common = {
@@ -326,14 +372,7 @@ export class Engine {
       ...NO_SIGNAL_HANDLERS,
       viewport: null,
       acceptDownloads: false,
-      /* `--remote-allow-origins` names the endpoint's OWN origin and nothing else: without it Chrome
-         refuses the DevTools frontend it serves itself (403 on the socket), measured on Chrome 155. */
-      args: [
-        `--remote-debugging-port=${port}`,
-        '--remote-debugging-address=127.0.0.1',
-        allowOriginsArg(port),
-        `--window-size=${this.size.width},${this.size.height}`,
-      ],
+      args: launchArgs(port, this.size, cache),
     }
     const tried: string[] = []
     let context: BrowserContext | null = null

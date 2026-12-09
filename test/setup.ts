@@ -12,6 +12,8 @@ GlobalRegistrator.register()
 
 /* No test launches a browser, and none could reach the real profile if one did. */
 process.env.KEHIKOT_BROWSER_PROFILE = mkdtempSync(join(tmpdir(), 'kehikko-browser-profile-'))
+/* Nor its cache folder. */
+process.env.KEHIKOT_BROWSER_CACHE = mkdtempSync(join(tmpdir(), 'kehikko-browser-cache-'))
 
 /* The host, stood in for: a folder that exists on disk is a project, any other is not.
    A test that wants a former path or no host at all replaces ASK.options. */
