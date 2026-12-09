@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 
@@ -47,6 +47,40 @@ export function profileDir(env: Env = process.env, platform: string = process.pl
   const home = env.HOME || homedir()
   if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'Kehikot', 'browser-profile')
   return join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'kehikot', 'browser-profile')
+}
+
+/**
+ * Where Chromium keeps its HTTP cache: the temporary directory (`kehikot-browser-cache`), never the profile.
+ * `KEHIKOT_BROWSER_CACHE` overrides it.
+ *
+ * The profile keeps what a person would miss — cookies, logins, site storage — where it always was. The cache
+ * is what Chromium writes on nearly every page load, and on a work machine an antivirus scans each of those
+ * files; in the temporary directory, small (`DISK_CACHE_BYTES`) and without the GPU shader cache, it is a
+ * bounded scratch that costs a re-download at worst.
+ */
+export function diskCacheDir(env: Env = process.env): string {
+  return env.KEHIKOT_BROWSER_CACHE || join(tmpdir(), 'kehikot-browser-cache')
+}
+
+/** The most Chromium's HTTP cache may hold: enough for a page's own scripts and images, not the web's. */
+export const DISK_CACHE_BYTES = 32 * 1024 * 1024
+
+/**
+ * What Chromium is started with. The DevTools endpoint on 127.0.0.1 only; `--remote-allow-origins` names the
+ * endpoint's OWN origin and nothing else (without it Chrome refuses the DevTools frontend it serves itself,
+ * 403 on the socket, measured on Chrome 155); and the disk writes a page load makes kept small and out of
+ * the profile (`diskCacheDir`).
+ */
+export function launchArgs(port: number, size: Size, cacheDir: string): string[] {
+  return [
+    `--remote-debugging-port=${port}`,
+    '--remote-debugging-address=127.0.0.1',
+    allowOriginsArg(port),
+    `--window-size=${size.width},${size.height}`,
+    `--disk-cache-dir=${cacheDir}`,
+    `--disk-cache-size=${DISK_CACHE_BYTES}`,
+    '--disable-gpu-shader-disk-cache',
+  ]
 }
 
 /** Where the DevTools endpoint would like to be: five above this module's own port, unless `KEHIKOT_BROWSER_CDP_PORT` says. */
@@ -316,6 +350,9 @@ export class Engine {
   private async launch(): Promise<BrowserContext> {
     const dir = profileDir(this.env)
     mkdirSync(dir, { recursive: true })
+    const cache = diskCacheDir(this.env)
+    /* The person's alone: a shared temporary directory (Linux's /tmp) must not let another user read it. */
+    mkdirSync(cache, { recursive: true, mode: 0o700 })
     const port = await freePortFrom(preferredCdpPort(this.modulePort(), this.env))
     const headless = this.env.KEHIKOT_BROWSER_HEADLESS !== '0'
     const common = {
@@ -326,14 +363,7 @@ export class Engine {
       ...NO_SIGNAL_HANDLERS,
       viewport: null,
       acceptDownloads: false,
-      /* `--remote-allow-origins` names the endpoint's OWN origin and nothing else: without it Chrome
-         refuses the DevTools frontend it serves itself (403 on the socket), measured on Chrome 155. */
-      args: [
-        `--remote-debugging-port=${port}`,
-        '--remote-debugging-address=127.0.0.1',
-        allowOriginsArg(port),
-        `--window-size=${this.size.width},${this.size.height}`,
-      ],
+      args: launchArgs(port, this.size, cache),
     }
     const tried: string[] = []
     let context: BrowserContext | null = null
