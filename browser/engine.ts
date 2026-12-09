@@ -71,11 +71,8 @@ export function profileDir(env: Env = process.env, platform: string = process.pl
 export function diskCacheDir(env: Env = process.env, platform: string = process.platform): string {
   if (env.KEHIKOT_BROWSER_CACHE) return env.KEHIKOT_BROWSER_CACHE
   const home = env.HOME || homedir()
-  // kehikot-storage: allow the user's cache directory (macOS), for Chromium's HTTP cache; never project data
   if (platform === 'darwin') return join(home, 'Library', 'Caches', 'Kehikot', 'browser')
-  // kehikot-storage: allow the user's cache directory (Windows), for Chromium's HTTP cache; never project data
   if (platform === 'win32') return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Kehikot', 'Cache', 'browser')
-  // kehikot-storage: allow the user's cache directory (XDG), for Chromium's HTTP cache; never project data
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'kehikot', 'browser')
 }
 
