@@ -77,7 +77,7 @@ describe.skipIf(!REAL)('the DevTools protocol of a real browser', () => {
   })
 
   test('Playwright attaches through the proxy and sees the very page the module shows', async () => {
-    await engine.navigate('data:text/html,<title>shown here</title><p>hello')
+    await engine.navigate(`http://127.0.0.1:${port}/hello`)
     const browser = await chromium.connectOverCDP(ws)
     try {
       const pages = browser.contexts()[0]!.pages()

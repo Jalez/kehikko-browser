@@ -17,10 +17,15 @@ export async function realEngine(prefix: string): Promise<{ engine: Engine; port
   let engine: Engine | null = null
   const http: Server = createServer((request, response) => {
     if (!engine) return void response.writeHead(503).end()
-    const url = `http://127.0.0.1${request.url ?? '/'}`
-    const headers = new Headers()
-    for (const [name, value] of Object.entries(request.headers)) if (typeof value === 'string') headers.set(name, value)
-    void Promise.resolve(engine.cdp.before(new Request(url, { headers }), {} as never)).then(async (answer) => {
+    /* A page to show, on loopback. */
+    if (request.url === '/hello') return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>shown here</title><p>hello')
+    /* The request as a server hands it to `before`, its Host and Origin as sent (the test preload's DOM `Request` drops both). */
+    const asked = {
+      url: `http://${request.headers.host ?? '127.0.0.1'}${request.url ?? '/'}`,
+      method: request.method ?? 'GET',
+      headers: { get: (name: string) => (typeof request.headers[name] === 'string' ? (request.headers[name] as string) : null) },
+    } as unknown as Request
+    void Promise.resolve(engine.cdp.before(asked, {} as never)).then(async (answer) => {
       if (!answer) return void response.writeHead(404).end('Not found')
       response.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'text/plain' })
       response.end(await answer.text())
