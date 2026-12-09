@@ -4,10 +4,11 @@ A real browser inside a Kehikot container: for the GitHub and GitLab issues and
 pull requests the canvas is about, and for the app you are building (any
 address; nothing here is Kehikot-specific).
 
-- **Real Chromium, driven over CDP.** The module's server launches its own
-  headless Chromium with `playwright-core`: your installed Google Chrome when
-  there is one, else Playwright's Chromium, else it tells you how to install
-  one. Its screen streams into the container (`Page.startScreencast` on a
+- **Real Chromium, driven over CDP.** The module's server starts its own
+  headless Chromium and drives it with `playwright-core`: your installed Google
+  Chrome when there is one, else Playwright's Chromium, else it tells you how to
+  install one. Chrome's DevTools protocol is on a pipe
+  (`--remote-debugging-pipe`), never a port, so Chrome listens on nothing. Its screen streams into the container (`Page.startScreencast` on a
   canvas); your pointer, wheel and keys go back (`Input.dispatch*`); it is
   resized to the container (`Emulation.setDeviceMetricsOverride`). Host
   overlays stack over it as over any page.
@@ -46,23 +47,28 @@ address; nothing here is Kehikot-specific).
   Agents read the same list with `console_log` and `network_failures`.
 - **Chromium's own DevTools.** Run › Open DevTools (or the button in the
   Console) opens the real DevTools for the page you are looking at, in a
-  window of its own. It is the frontend the DevTools endpoint serves on
-  `127.0.0.1`, in a Chrome app window with a throwaway profile, because that is
-  where it reliably works: the desktop app draws modules with the system
-  WebView, which cannot run DevTools, and the browser here is headless, so it
-  has no window to dock it in.
-- **Playwright attaches to the same browser.** The DevTools endpoint listens on
-  `127.0.0.1` only, five above the module's port (`KEHIKOT_BROWSER_CDP_PORT`
-  overrides it). Run › Playwright endpoint… (or the `</>` button, or the
-  `cdp_endpoint` tool) shows it with snippets:
+  window of its own. It is the frontend bundled in Chrome
+  (`devtools://devtools/bundled/inspector.html`), speaking to that page through
+  the module's DevTools proxy, in a Chrome app window with a throwaway profile,
+  because that is where it reliably works: the desktop app draws modules with
+  the system WebView, which cannot run DevTools, and the browser here is
+  headless, so it has no window to dock it in.
+- **Playwright attaches to the same browser.** The one way in is the module's
+  own port: `ws://127.0.0.1:<module port>/cdp/<token>`, where the token is 32
+  random bytes made afresh each time the browser starts. The address is the
+  key: without it there is no socket and no `/json`; a page on another site, or
+  a name that merely resolves to 127.0.0.1, is refused even with it. Several
+  clients can attach at once, each with its own sessions. Run › Playwright
+  endpoint… (or the `</>` button, or the `cdp_endpoint` tool) shows it with
+  snippets:
 
   ```js
-  const browser = await chromium.connectOverCDP('http://127.0.0.1:8025')
+  const browser = await chromium.connectOverCDP('ws://127.0.0.1:8020/cdp/<token>')
   const page = browser.contexts()[0].pages().at(-1)
   ```
 
   ```
-  npx @playwright/mcp@latest --cdp-endpoint http://127.0.0.1:8025
+  npx @playwright/mcp@latest --cdp-endpoint ws://127.0.0.1:8020/cdp/<token>
   ```
 - **Follows picks.** When the canvas selection names an issue or pull request,
   its page opens (the URL comes from the host's shared tracker reading,

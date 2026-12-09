@@ -1,10 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 
-import { Engine, UNLOAD_MARK, dirtyInPage, inPage } from '../browser/engine.ts'
+import { type Engine, UNLOAD_MARK, dirtyInPage, inPage } from '../browser/engine.ts'
 import { servePages } from '../bench/pages.ts'
+import { realEngine } from './real-server.ts'
 
 /**
  * Pages kept ready cost memory, not processor: a page out of sight runs no script. Against a real
@@ -14,18 +12,17 @@ import { servePages } from '../bench/pages.ts'
 const REAL = process.env.KEHIKOT_BROWSER_REAL === '1'
 
 describe.skipIf(!REAL)('a kept page out of sight, in a real browser', () => {
-  let profile = ''
   let pages = { origin: '', stop: () => {} }
   let engine: Engine
+  let stop = async () => {}
   beforeAll(async () => {
-    profile = mkdtempSync(join(tmpdir(), 'kehikko-browser-frozen-'))
     pages = await servePages()
-    engine = new Engine(() => 47_900, () => {}, { ...process.env, KEHIKOT_BROWSER_PROFILE: profile, KEHIKOT_BROWSER_HEADLESS: '1' })
+    /* Behind a real server: the engine attaches its Playwright through the DevTools proxy. */
+    ;({ engine, stop } = await realEngine('kehikko-browser-frozen-'))
   })
   afterAll(async () => {
-    await engine?.end()
+    await stop()
     pages.stop()
-    if (profile) rmSync(profile, { recursive: true, force: true })
   })
 
   const ticks = async () => (await engine.page()).evaluate(() => (window as unknown as { ticks: number }).ticks)

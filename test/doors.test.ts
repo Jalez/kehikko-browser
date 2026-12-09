@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { DOOR_ARGUMENTS, WELL_KNOWN } from 'kehikot-module-protocol'
 
-import { profileDir, preferredCdpPort } from '../browser/engine.ts'
+import { profileDir } from '../browser/engine.ts'
 import { fenced } from '../browser/stream.ts'
 import { MANIFEST, TICKET, answer } from '../doors.ts'
 import { ID } from '../manifest.ts'
@@ -138,10 +138,11 @@ describe('the browser’s machine-level places', () => {
     expect(profileDir({ KEHIKOT_BROWSER_PROFILE: '/tmp/p' }, 'darwin')).toBe('/tmp/p')
   })
 
-  test('the DevTools port sits five above the module, unless said', () => {
-    expect(preferredCdpPort(8020, {})).toBe(8025)
-    expect(preferredCdpPort(8020, { KEHIKOT_BROWSER_CDP_PORT: '9333' })).toBe(9333)
-    expect(preferredCdpPort(8020, { KEHIKOT_BROWSER_CDP_PORT: '80' })).toBe(8025)
+  test('the DevTools protocol has no port of its own: no setting, no probing, nothing listening beside the module', () => {
+    const engine = readFileSync(join(import.meta.dir, '..', 'browser', 'engine.ts'), 'utf8')
+    expect(engine).not.toContain('KEHIKOT_BROWSER_CDP_PORT')
+    expect(engine).not.toContain('remote-debugging-port')
+    expect(engine).not.toContain("from 'node:net'")
   })
 
   test('the stream answers only this module’s own page on loopback', () => {

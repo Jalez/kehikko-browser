@@ -1,17 +1,19 @@
+import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { createServer } from 'node:net'
 
-import { chromium, type BrowserContext, type CDPSession, type Dialog, type Page } from 'playwright-core'
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Dialog, type Page } from 'playwright-core'
 
 import { allowedUrl, BLANK, normaliseAddress } from '../src/lib/address.ts'
 import { keyEventParams, viewportFor, type KeyIn, type Size } from '../src/lib/input.ts'
 import { collect, describe, locate, type CollectArgs, type Snapshot } from './snapshot.ts'
 import { ConsoleBuffer, levelOf, requestSaid, sourceOf, sourceOfStack, type Entry, type Said } from './console.ts'
 import { clearHighlight, showHighlight, type Highlighted } from './highlight.ts'
-import { allowOriginsArg, DevtoolsWindow, devtoolsFrontend } from './devtools.ts'
-import { NO_SIGNAL_HANDLERS } from './signals.ts'
+import { DevtoolsWindow, devtoolsFrontend, profileHeld } from './devtools.ts'
+import { findExecutable, launchArgs, PROFILE_IN_USE, spawnChrome } from './chrome.ts'
+import type { CdpMux } from './cdp-mux.ts'
+import { CdpProxy } from './cdp-proxy.ts'
 import { Keeper, type Notice, type PageOps, type Revalidated } from './keep.ts'
 import { MachineReading } from './pressure.ts'
 import { keepSettingsFor } from '../settings.ts'
@@ -20,9 +22,10 @@ import { keepSettingsFor } from '../settings.ts'
  * One real Chromium, driven over CDP, shared by every container of this module
  * and every agent that calls its MCP door.
  *
- * - Launched with playwright-core: the person's installed Google Chrome (the
- *   `chrome` channel) when there is one, else Playwright's own Chromium, else a
- *   sentence saying how to install one.
+ * - Started by this module itself (`chrome.ts`): the person's installed Google
+ *   Chrome when there is one, else Playwright's own Chromium, else a sentence
+ *   saying how to install one; with Playwright's default switches, and driven
+ *   by playwright-core attached through the proxy below.
  * - Headless: nothing opens on the desktop. What it shows reaches the module's
  *   page as `Page.startScreencast` frames, and the person's pointer and keys go
  *   back as `Input.dispatch*`, so it is the same inside the desktop app and in a
@@ -30,9 +33,14 @@ import { keepSettingsFor } from '../settings.ts'
  * - A persistent profile, so a login survives a restart. It is machine-level
  *   (it is the person's browser, not a project's data) and lives in the Kehikot
  *   machine directory, never in the person's own Chrome profile.
- * - Its DevTools endpoint is opened on 127.0.0.1 only, so Playwright tests
+ * - Its DevTools protocol is on a pipe (`--remote-debugging-pipe`), never a
+ *   port: Chrome listens on nothing. The one way in is this module's own
+ *   server, at `ws://127.0.0.1:<module port>/cdp/<token>` (`cdp-proxy.ts`): a
+ *   fresh 32-byte token each start, a loopback Host, and no other site's
+ *   Origin. That address is the endpoint (`endpoint()`), so Playwright tests
  *   (`chromium.connectOverCDP`) and Playwright MCP (`--cdp-endpoint`) can attach
- *   to the very browser the person is watching.
+ *   to the very browser the person is watching, and nothing without the token
+ *   can — not another process, not a page that found a port.
  *
  * Nothing here sends the profile, cookies or page content anywhere: frames go to
  * this module's own page over its own fenced socket, and text to whoever called
@@ -71,60 +79,17 @@ export function diskCacheDir(env: Env = process.env, platform: string = process.
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'kehikot', 'browser')
 }
 
-/** The most Chromium's HTTP cache may hold: enough for a page's own scripts and images, not the web's. */
-export const DISK_CACHE_BYTES = 32 * 1024 * 1024
+export { DISK_CACHE_BYTES, launchArgs } from './chrome.ts'
 
-/**
- * What Chromium is started with. The DevTools endpoint on 127.0.0.1 only; `--remote-allow-origins` names the
- * endpoint's OWN origin and nothing else (without it Chrome refuses the DevTools frontend it serves itself,
- * 403 on the socket, measured on Chrome 155); and the disk writes a page load makes kept small and out of
- * the profile (`diskCacheDir`).
- */
-export function launchArgs(port: number, size: Size, cacheDir: string): string[] {
-  return [
-    `--remote-debugging-port=${port}`,
-    '--remote-debugging-address=127.0.0.1',
-    allowOriginsArg(port),
-    `--window-size=${size.width},${size.height}`,
-    `--disk-cache-dir=${cacheDir}`,
-    `--disk-cache-size=${DISK_CACHE_BYTES}`,
-    '--disable-gpu-shader-disk-cache',
-  ]
-}
+/** How long Chrome has to answer on its pipe once started. */
+const START_WITHIN_MS = 30_000
 
-/** Where the DevTools endpoint would like to be: five above this module's own port, unless `KEHIKOT_BROWSER_CDP_PORT` says. */
-export function preferredCdpPort(modulePort: number, env: Env = process.env): number {
-  const said = Number(env.KEHIKOT_BROWSER_CDP_PORT)
-  return Number.isInteger(said) && said > 1024 && said < 65536 ? said : modulePort + 5
-}
+/** How long a close waits for Chrome to quit by itself (and write its cookies) before its process is killed. */
+const QUIT_WITHIN_MS = 1500
 
-/**
- * Every address a port can be held on. A port another program holds on `[::]` or `0.0.0.0` looked free
- * to a probe of 127.0.0.1 alone, and Chrome then failed to open its DevTools endpoint there.
- */
-export const PROBED = ['127.0.0.1', '::1', '0.0.0.0', '::'] as const
-
-/** Errors that say the machine has no such address (no IPv6), which is not the port being held. */
-const ABSENT = new Set(['EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EPROTONOSUPPORT'])
-
-function freeOn(port: number, host: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = createServer()
-    probe.once('error', (error: NodeJS.ErrnoException) => resolve(ABSENT.has(error.code ?? '')))
-    /* `ipv6Only`, so `::` asks about IPv6 alone; `0.0.0.0` asks about IPv4. */
-    probe.listen({ port, host, exclusive: true, ...(host.includes(':') ? { ipv6Only: true } : {}) }, () => probe.close(() => resolve(true)))
-  })
-}
-
-/** Whether nothing holds `port` on any address of this machine (skipping addresses it lacks). */
-export async function portFree(port: number, hosts: readonly string[] = PROBED): Promise<boolean> {
-  for (const host of hosts) if (!(await freeOn(port, host))) return false
-  return true
-}
-
-export async function freePortFrom(port: number, free: (port: number) => Promise<boolean> = portFree): Promise<number> {
-  for (let p = port; p < port + 50; p += 1) if (await free(p)) return p
-  throw new Error(`No free port for the DevTools endpoint between ${port} and ${port + 49}.`)
+function within<T>(promise: Promise<T>, ms: number, why: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([promise, new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(why)), ms)))]).finally(() => clearTimeout(timer))
 }
 
 export type Status = { state: 'idle' | 'starting' | 'ready'; why: null } | { state: 'failed'; why: string }
@@ -170,10 +135,9 @@ export interface CaptureAsk {
   settleMs?: number
 }
 
+/** The DevTools endpoint: the one address that reaches this browser, token and all (`cdp-proxy.ts`). */
 export interface Endpoint {
-  http: string
-  ws: string | null
-  port: number
+  ws: string
 }
 
 /** Set on a page's window when it listens for `beforeunload`: it may lose something if loaded again. */
@@ -270,8 +234,11 @@ export class Engine {
   private statusListeners = new Set<(status: Status) => void>()
   private size: Size & { scale: number } = { width: 1280, height: 800, scale: 1 }
   private status: Status = { state: 'idle', why: null }
-  private cdpPort: number | null = null
-  private cdpWs: string | null = null
+  /** Chrome's process and its pipe's mux. */
+  private child: ChildProcess | null = null
+  private mux: CdpMux | null = null
+  /** The DevTools protocol's one way in, served by both of this module's servers. */
+  readonly cdp: CdpProxy
   private dialog: Dialog | null = null
   private dialogTimer: ReturnType<typeof setTimeout> | null = null
   private casting = false
@@ -305,10 +272,13 @@ export class Engine {
   private trimTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(
-    private readonly modulePort: () => number,
+    /* The port this module serves on, where the DevTools proxy is. */
+    modulePort: () => number,
     private readonly log: (line: string) => void = () => {},
     private readonly env: Env = process.env,
-  ) {}
+  ) {
+    this.cdp = new CdpProxy(modulePort, log)
+  }
 
   /* ------------------------------------------------------------------ *
    * Starting, and what it says while it does.
@@ -362,48 +332,58 @@ export class Engine {
     const cache = diskCacheDir(this.env)
     /* The person's alone, as their browser's cache should be. */
     mkdirSync(cache, { recursive: true, mode: 0o700 })
-    const port = await freePortFrom(preferredCdpPort(this.modulePort(), this.env))
-    const headless = this.env.KEHIKOT_BROWSER_HEADLESS !== '0'
-    const common = {
-      headless,
-      /* Playwright turns Chromium's sandbox off by default; this browser opens the open web, so it stays on. */
-      chromiumSandbox: true,
-      /* This process closes the browser itself when it stops; see signals.ts. */
-      ...NO_SIGNAL_HANDLERS,
-      viewport: null,
-      acceptDownloads: false,
-      args: launchArgs(port, this.size, cache),
-    }
-    const tried: string[] = []
-    let context: BrowserContext | null = null
-    for (const channel of ['chrome', null] as const) {
-      try {
-        context = await chromium.launchPersistentContext(dir, channel ? { ...common, channel } : common)
-        this.log(`browser: started ${channel ? 'Google Chrome' : 'Playwright Chromium'} with profile ${dir}`)
-        break
-      } catch (error) {
-        const message = error instanceof Error ? error.message.split('\n')[0]! : String(error)
-        tried.push(`${channel ?? 'Playwright Chromium'}: ${message}`)
-        if (/ProcessSingleton|SingletonLock|profile.*in use|already in use/i.test(message)) {
-          throw new Error(
-            `The browser profile at ${dir} is in use by another browser. Another copy of this module is probably running; stop it, or set KEHIKOT_BROWSER_PROFILE to a different folder.`,
-          )
-        }
-      }
-    }
-    if (!context) {
+    const inUse = new Error(
+      `The browser profile at ${dir} is in use by another browser. Another copy of this module is probably running; stop it, or set KEHIKOT_BROWSER_PROFILE to a different folder.`,
+    )
+    if (profileHeld(dir)) throw inUse
+    const executable = findExecutable(this.env)
+    if (!executable) {
       throw new Error(
         'No Chromium to run. Install Google Chrome (https://www.google.com/chrome/), or Playwright’s Chromium with '
-          + '`bunx playwright-core install chromium` in this module’s folder, then press Try again. '
-          + `(Tried — ${tried.join(' · ')})`,
+          + '`bunx playwright-core install chromium` in this module’s folder, then press Try again.',
       )
     }
+    const headless = this.env.KEHIKOT_BROWSER_HEADLESS !== '0'
+    const spawned = spawnChrome(executable, launchArgs({ profile: dir, cacheDir: cache, size: this.size, headless }))
+    const { child, mux } = spawned
+    /* Chrome answers on its pipe once it is up; one that exits first says why on stderr. */
+    const failed = (why: string) => {
+      child.kill('SIGKILL')
+      const said = spawned.said()
+      if (PROFILE_IN_USE.test(said)) return inUse
+      const last = said.trim().split('\n').at(-1) ?? ''
+      return new Error(`${executable.name} did not start: ${why}${last ? ` (${last.slice(0, 300)})` : ''}`)
+    }
+    try {
+      await within(
+        Promise.race([mux.command('Browser.getVersion'), spawned.exited.then(() => Promise.reject(new Error('it exited at once')))]),
+        START_WITHIN_MS,
+        `it did not answer within ${START_WITHIN_MS / 1000} s`,
+      )
+    } catch (error) {
+      throw failed(error instanceof Error ? error.message : String(error))
+    }
+    this.child = child
+    this.mux = mux
+    this.cdp.open(mux)
+    let browser: Browser
+    try {
+      browser = await chromium.connectOverCDP(this.cdp.url()!, { timeout: START_WITHIN_MS })
+    } catch (error) {
+      this.cdp.shut(mux)
+      this.child = null
+      this.mux = null
+      throw failed(`Playwright could not attach (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`)
+    }
+    const context = browser.contexts()[0]
+    if (!context) {
+      void browser.close().catch(() => {})
+      throw failed('it has no default context')
+    }
+    /* Nothing is downloaded: a page's download is refused, as `acceptDownloads: false` did. */
+    await mux.command('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {})
+    this.log(`browser: started ${executable.name} with profile ${dir}`)
     this.context = context
-    this.cdpPort = port
-    this.cdpWs = await fetch(`http://127.0.0.1:${port}/json/version`)
-      .then((r) => r.json() as Promise<{ webSocketDebuggerUrl?: string }>)
-      .then((v) => v.webSocketDebuggerUrl ?? null)
-      .catch(() => null)
 
     /* Who listens for `beforeunload`, so a refresh never drops what a page would have warned about. */
     await context
@@ -416,10 +396,16 @@ export class Engine {
       }
       this.adopt(page, !this.behindNext)
     })
-    context.on('close', () => {
-      /* No browser, no endpoint: the page's panel is told so (`live.ts`), not left showing a dead port. */
-      this.cdpPort = null
-      this.cdpWs = null
+    /* Chrome gone (it exited, crashed, or was closed) or Playwright cut off: the same end, once. */
+    let lost = false
+    const gone = () => {
+      if (lost || this.child !== child) return
+      lost = true
+      /* No browser, no endpoint: the page's panel is told so (`live.ts`), not left showing a dead address. */
+      this.cdp.shut(mux)
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      this.child = null
+      this.mux = null
       this.context = null
       this.starting = null
       this.current = null
@@ -431,7 +417,9 @@ export class Engine {
       if (this.trimTimer) clearInterval(this.trimTimer)
       this.trimTimer = null
       this.setStatus({ state: 'failed', why: 'The browser closed. Press Try again to start it again.' })
-    })
+    }
+    void spawned.exited.then(gone)
+    browser.on('disconnected', gone)
     const pages = context.pages()
     for (const page of pages) this.adopt(page, false)
     const first = pages[pages.length - 1] ?? (await context.newPage())
@@ -442,16 +430,35 @@ export class Engine {
   /** Stop the browser; the profile stays on disk. */
   async close(): Promise<void> {
     /* A browser still starting is closed once it is up, rather than left running behind the stop. */
-    const context = this.context ?? (this.starting ? await this.starting.catch(() => null) : null)
+    if (!this.context && this.starting) await this.starting.catch(() => null)
     this.context = null
     this.starting = null
-    /* Both at once: a stop has to fit inside the host's grace. `context.close` asks Chrome to quit,
+    /* Both at once: a stop has to fit inside the host's grace. `Browser.close` asks Chrome to quit,
        which is when it writes its cookies and storage to the profile. The DevTools window is kept
        until it has closed (and removed its profile), so `forgetDevtools` on exit still finds it if a
        stop is cut short. */
     const devtools = this.devtools
-    await Promise.all([devtools?.close(), context?.close().catch(() => {})])
+    await Promise.all([devtools?.close(), this.quit()])
     if (this.devtools === devtools) this.devtools = null
+  }
+
+  /**
+   * Chrome asked to quit on its pipe (`Browser.close`), given `QUIT_WITHIN_MS` to write its profile and
+   * go, then its process — ours, by pid — killed if it has not.
+   */
+  private async quit(): Promise<void> {
+    const child = this.child
+    const mux = this.mux
+    if (!child) return
+    const exited = new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) resolve()
+      else child.once('exit', () => resolve())
+    })
+    void mux?.command('Browser.close').catch(() => {})
+    await within(exited, QUIT_WITHIN_MS, 'late').catch(() => {
+      child.kill('SIGKILL')
+      return exited
+    })
   }
 
   /** Stop for good, because this process is stopping: close the browser, and start nothing after. */
@@ -465,9 +472,10 @@ export class Engine {
     this.devtools?.forget()
   }
 
+  /** The DevTools endpoint while the browser runs: its proxy's address, with this start's token. */
   endpoint(): Endpoint | null {
-    if (!this.cdpPort) return null
-    return { http: `http://127.0.0.1:${this.cdpPort}`, ws: this.cdpWs, port: this.cdpPort }
+    const ws = this.context ? this.cdp.url() : null
+    return ws ? { ws } : null
   }
 
   /* ------------------------------------------------------------------ *
@@ -1209,14 +1217,15 @@ export class Engine {
    * Chromium's own DevTools, for the page in front.
    * ------------------------------------------------------------------ */
 
-  /** The DevTools frontend's address for the page in front, served by the endpoint itself on 127.0.0.1. */
+  /** The DevTools frontend's address for the page in front: Chrome's own, speaking to that page through the proxy. */
   async devtoolsUrl(): Promise<string> {
     await this.page()
-    const at = this.endpoint()
     const session = this.session
-    if (!at || !session) throw new Error('The browser is running without a DevTools endpoint.')
+    if (!session) throw new Error('The browser is running without a DevTools endpoint.')
     const info = (await session.send('Target.getTargetInfo')) as { targetInfo: { targetId: string } }
-    return devtoolsFrontend(at.port, info.targetInfo.targetId)
+    const socket = this.cdp.pageSocket(info.targetInfo.targetId)
+    if (!socket) throw new Error('The browser is running without a DevTools endpoint.')
+    return devtoolsFrontend(socket)
   }
 
   /** Open DevTools for the page in front in a window of its own (one at a time; a second press points it at the page in front now). */

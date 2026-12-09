@@ -47,7 +47,7 @@ function fakeApi(over: Partial<Api> = {}): Api & { recorded: unknown[] } {
       recorded.push(args)
       return Promise.resolve()
     },
-    followEndpoint: (on) => (on({ endpoint: { http: 'http://127.0.0.1:8025', ws: null, port: 8025 }, snippets: null }), () => {}),
+    followEndpoint: (on) => (on({ endpoint: { ws: `ws://127.0.0.1:8020/cdp/${'k'.repeat(43)}` }, snippets: null }), () => {}),
     console: () => Promise.resolve({ entries: [], dropped: 0, last: 0 }),
     clearConsole: () => {
       recorded.push('clear')
@@ -55,7 +55,7 @@ function fakeApi(over: Partial<Api> = {}): Api & { recorded: unknown[] } {
     },
     openDevtools: () => {
       recorded.push('devtools')
-      return Promise.resolve('http://127.0.0.1:8025/devtools/inspector.html?ws=127.0.0.1:8025/devtools/page/ABC')
+      return Promise.resolve(`devtools://devtools/bundled/inspector.html?ws=127.0.0.1:8020/cdp/${'k'.repeat(43)}/devtools/page/ABC`)
     },
     runs: () => Promise.resolve([]),
     shotSets: () => Promise.resolve([]),
@@ -278,8 +278,8 @@ describe('the Playwright endpoint panel: told, never asks on a clock', () => {
       expect(followers.length).toBe(1)
       expect(screen.getByText(/The endpoint opens once the browser has started/)).toBeDefined()
       /* The browser starts (an agent's cdp_endpoint, say): the server publishes the endpoint. */
-      await act(async () => followers[0]!({ endpoint: { http: 'http://127.0.0.1:8031', ws: null, port: 8031 }, snippets: null }))
-      expect(screen.getByTestId('endpoint').textContent).toContain('http://127.0.0.1:8031')
+      await act(async () => followers[0]!({ endpoint: { ws: 'ws://127.0.0.1:8031/cdp/the-key' }, snippets: null }))
+      expect(screen.getByTestId('endpoint').textContent).toContain('ws://127.0.0.1:8031/cdp/the-key')
       expect(intervals).toBe(0)
       expect(followers.length).toBe(1)
       cleanup()

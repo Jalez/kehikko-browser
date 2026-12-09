@@ -5,6 +5,8 @@ import type { RunSockets } from 'kehikot-module-protocol/run'
 import { WebSocketServer } from 'ws'
 
 import { frameMessage } from '../src/lib/frame.ts'
+import type { Home, Joined } from './cdp-mux.ts'
+import { CDP_MOST_READ, serveCdp } from './cdp-proxy.ts'
 import type { Engine, Listener } from './engine.ts'
 
 /**
@@ -67,6 +69,8 @@ export interface StreamSession {
 
 export function serveStream(http: Server, port: number, engine: Engine, ticket: string, log: (line: string) => void): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MOST_READ })
+  /* The DevTools proxy's sockets, on the same server and port (`cdp-proxy.ts`). */
+  serveCdp(http, engine.cdp, port)
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = (request.url ?? '').split('?')[0]
@@ -103,17 +107,46 @@ export function serveStream(http: Server, port: number, engine: Engine, ticket: 
  * was queued behind backpressure; a frame sent then is "gone" at the next
  * `drain`, which is when `ws.send`'s callback would have fired on Vite.
  */
+/**
+ * What a socket on the built server is: the page's stream, or a DevTools client of the proxy
+ * (`cdp-proxy.ts`), which the protocol's `sockets.own` hands over after the proxy's own fence.
+ */
+export type SocketData =
+  | { kind: 'stream'; held: StreamSession | null; drained: (() => void)[] }
+  | { kind: 'cdp'; home: Home; joined: Joined | null }
+
 export function streamSockets(
   engine: Engine,
   ticket: string,
   log: (line: string) => void,
-): { sockets: RunSockets<{ held: StreamSession | null; drained: (() => void)[] }>; stopAll: () => void } {
+): { sockets: RunSockets<SocketData>; stopAll: () => void } {
   const live = new Set<StreamSession>()
   return {
     sockets: {
       paths: [PATH],
-      data: () => ({ held: null, drained: [] }),
+      data: () => ({ kind: 'stream', held: null, drained: [] }),
+      own: (request, port) => {
+        const judged = engine.cdp.judge(new URL(request.url).pathname, { host: request.headers.get('host'), origin: request.headers.get('origin') }, true, port)
+        if (!judged) return null
+        if (!judged.ok) return { refused: judged.why }
+        if (judged.ask.kind !== 'socket') return { refused: 'not a socket address' }
+        return { data: { kind: 'cdp', home: judged.ask.home, joined: null } }
+      },
       open: (ws) => {
+        const data = ws.data
+        if (data.kind === 'cdp') {
+          data.joined = engine.cdp.join(
+            {
+              /* A DevTools message dropped is a protocol broken: a client that far behind is closed instead. */
+              send: (text) => {
+                if (ws.send(text) === 0) ws.close(1013, 'Too far behind.')
+              },
+              close: (code, reason) => ws.close(code, reason),
+            },
+            data.home,
+          )
+          return
+        }
         const held = streamSession(
           {
             open: () => ws.readyState === 1,
@@ -122,7 +155,7 @@ export function streamSockets(
               ws.send(text)
             },
             sendFrame: (bytes, done) => {
-              if (ws.send(bytes) === -1) ws.data.drained.push(done)
+              if (ws.send(bytes) === -1) data.drained.push(done)
               else done()
             },
             close: (code, reason) => ws.close(code, reason),
@@ -130,22 +163,32 @@ export function streamSockets(
           engine,
           ticket,
         )
-        ws.data.held = held
+        data.held = held
         live.add(held)
       },
-      message: (ws, message) => ws.data.held?.heard(typeof message === 'string' ? message : new TextDecoder().decode(message)),
+      message: (ws, message) => {
+        const text = typeof message === 'string' ? message : new TextDecoder().decode(message)
+        const data = ws.data
+        if (data.kind === 'cdp') return data.joined?.heard(text)
+        /* The read limit is the proxy's (one server, one limit); the page's stream keeps its own. */
+        if (message.length > MOST_READ) return ws.close(1009, 'That message is too large.')
+        data.held?.heard(text)
+      },
       drain: (ws) => {
-        for (const done of ws.data.drained.splice(0)) done()
+        if (ws.data.kind === 'stream') for (const done of ws.data.drained.splice(0)) done()
       },
       close: (ws) => {
-        for (const done of ws.data.drained.splice(0)) done()
-        const held = ws.data.held
+        const data = ws.data
+        if (data.kind === 'cdp') return data.joined?.left()
+        for (const done of data.drained.splice(0)) done()
+        const held = data.held
         if (!held) return
         live.delete(held)
         held.ended()
       },
-      refused: (why) => log(`browser: refused a stream: ${why}`),
-      maxPayloadLength: MOST_READ,
+      /* A stream's refusal and the proxy's: neither says a path (the proxy's may hold a key). */
+      refused: (why) => log(`browser: refused a socket: ${why}`),
+      maxPayloadLength: CDP_MOST_READ,
     },
     /* Every viewer stops watching when the process stops; the engine itself is closed by its owner. */
     stopAll: () => {

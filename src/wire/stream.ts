@@ -19,7 +19,7 @@ export interface PageState {
 export interface Status {
   state: 'idle' | 'starting' | 'ready' | 'failed'
   why: string | null
-  endpoint: { http: string; ws: string | null; port: number } | null
+  endpoint: { ws: string } | null
 }
 
 export interface Dialog {

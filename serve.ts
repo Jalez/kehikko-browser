@@ -36,6 +36,8 @@ const running = await run({
   build: BUILD,
   ticket: TICKET,
   ours,
+  /* The DevTools proxy's `/cdp/<token>/json/…` reads; its sockets are `sockets.own` (`browser/cdp-proxy.ts`). */
+  before: ENGINE.cdp.before,
   sockets: stream.sockets,
   /* Awaited by `run` on a signal (protocol 2.18.1), within its cap: the viewers stop watching, then
      the browser is closed, which is when Chrome writes its cookies and storage. */
@@ -46,7 +48,7 @@ const running = await run({
 })
 
 /* What `stream()` in vite.config.ts does once Vite is listening: the DevTools
-   endpoint sits relative to the port actually bound, leftover DevTools profiles
-   are swept, and the skills name the origin this process really serves on. */
+   endpoint is on the port actually bound, leftover DevTools profiles are swept,
+   and the skills name the origin this process really serves on. */
 serving(running.port)
 servingAt(running.origin)

@@ -1077,9 +1077,10 @@ function EndpointPanel({ api, onClose }: { api: Api; onClose(): void }) {
       ) : (
         <div className="flex flex-col gap-3" data-testid="endpoint">
           <p className="text-muted-foreground text-xs">
-            Attach Playwright to the very browser shown here. It listens on 127.0.0.1 only; anything that attaches can drive this browser, with its logins.
+            Attach Playwright to the very browser shown here. The address is the key: whoever has it can drive this browser, with its logins, so keep it to
+            yourself. It works on this computer only, and a new one is made each time the browser starts.
           </p>
-          <CopyLine label="Endpoint" text={got.endpoint.http} />
+          <CopyLine label="Endpoint" text={got.endpoint.ws} />
           {got.snippets ? <CopyLine label="In a Playwright test" text={got.snippets.test} /> : null}
           {got.snippets ? <CopyLine label="Playwright MCP" text={got.snippets.mcp} /> : null}
           {got.snippets ? <CopyLine label="…added to Claude Code" text={got.snippets.claude} /> : null}
