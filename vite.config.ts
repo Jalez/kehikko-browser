@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { doors, originFor, serves } from 'kehikot-module-protocol/serve'
+import { beforeDoors, doors, originFor, serves } from 'kehikot-module-protocol/serve'
 import { defineConfig, type Plugin } from 'vite'
 
 import { ENGINE, serving, stopEngine } from './browser/index.ts'
@@ -14,8 +14,9 @@ import { ID, PREFERRED_PORT } from './manifest.ts'
  * The stream socket, beside the doors and on the one server that serves the
  * page: a module is ONE ORIGIN, and a socket on a second port would be
  * cross-origin to the page and outside the fence in `browser/stream.ts`.
- * Attached once the server is listening, because the fence and the DevTools
- * port both need the port it actually BOUND, which `serves()` may have moved.
+ * The DevTools proxy's sockets (`/cdp/<token>`) ride on the same server.
+ * Attached once the server is listening, because the fences need the port it
+ * actually BOUND, which `serves()` may have moved.
  */
 function stream(): Plugin {
   return {
@@ -59,6 +60,8 @@ export default defineConfig({
   plugins: [
     serves({ id: ID, prefer: PREFERRED_PORT }),
     stream(),
+    /* The DevTools proxy's `/cdp/<token>/json/…` reads, the same door as the built server's `before`. */
+    beforeDoors(ENGINE.cdp.before, { name: 'browser-cdp' }),
     doors({
       manifest: MANIFEST,
       answer,

@@ -13,19 +13,30 @@ import { ENDPOINT_EVENTS_PATH, ENDPOINT_TOPIC, endpointStream, type EndpointNews
  * ever started: the engine's launch is stood in for by one that only says which port it opened.
  */
 
-/** A real `Engine` whose launch starts nothing: a context that can be closed, on a made-up DevTools port. */
-function engineWithoutBrowser(port = 9555) {
-  const engine = new Engine(() => 8020, () => {}, {})
-  const context = new EventEmitter() as EventEmitter & { close(): Promise<void>; pages(): unknown[] }
-  context.close = async () => void context.emit('close')
-  context.pages = () => []
-  const inner = engine as unknown as { launch(): Promise<unknown>; cdpPort: number | null; cdpWs: string | null; context: unknown; starting: unknown; setStatus(s: unknown): void }
+/** A real `Engine` whose launch starts nothing: a stand-in Chrome that quits when asked, behind the real proxy on the module's port. */
+function engineWithoutBrowser(port = 8020) {
+  const engine = new Engine(() => port, () => {}, {})
+  const context = { pages: () => [] }
+  const inner = engine as unknown as { launch(): Promise<unknown>; child: unknown; mux: unknown; context: unknown; starting: unknown; setStatus(s: unknown): void }
   inner.launch = async () => {
-    inner.cdpPort = port
-    inner.cdpWs = null
-    /* What the real launch does when the browser closes: the endpoint goes with it. */
-    context.once('close', () => {
-      inner.cdpPort = null
+    const child = Object.assign(new EventEmitter(), { exitCode: null as number | null, signalCode: null, kill: () => true })
+    /* `Browser.close` on the pipe: the stand-in quits, as Chrome does. */
+    const mux = {
+      size: 0,
+      command: async () => {
+        child.exitCode = 0
+        child.emit('exit')
+        return {}
+      },
+    }
+    inner.child = child
+    inner.mux = mux
+    engine.cdp.open(mux as never)
+    /* What the real launch does when Chrome exits: the endpoint goes with it. */
+    child.once('exit', () => {
+      engine.cdp.shut()
+      inner.child = null
+      inner.mux = null
       inner.context = null
       inner.starting = null
       inner.setStatus({ state: 'failed', why: 'The browser closed. Press Try again to start it again.' })
@@ -49,10 +60,12 @@ describe('the endpoint’s stream', () => {
 
     /* An agent asks for the endpoint, which starts the browser. */
     const said = await call('cdp_endpoint', {}, engine)
-    expect(said[0]).toMatchObject({ text: expect.stringContaining('endpoint: http://127.0.0.1:9555') })
+    const endpoint = heard.at(-1)!.endpoint!.ws
+    /* The module's own port and a 32-byte key in the path: no port of Chrome's anywhere. */
+    expect(endpoint).toMatch(/^ws:\/\/127\.0\.0\.1:8020\/cdp\/[A-Za-z0-9_-]{43}$/)
+    expect(said[0]).toMatchObject({ text: expect.stringContaining(`endpoint: ${endpoint}`) })
     expect(heard.map((one) => one.status.state)).toEqual(['idle', 'starting', 'ready'])
-    expect(heard.at(-1)).toMatchObject({ endpoint: { http: 'http://127.0.0.1:9555', port: 9555 } })
-    expect(heard.at(-1)!.snippets).not.toBeNull()
+    expect(heard.at(-1)!.snippets!.test).toContain(`connectOverCDP('${endpoint}')`)
 
     /* The browser stops: the endpoint is gone, and the page is told. */
     await engine.close()
@@ -63,6 +76,8 @@ describe('the endpoint’s stream', () => {
     expect(watching(ENDPOINT_TOPIC)).toBe(0)
     await call('cdp_endpoint', {}, engine)
     expect(heard.length).toBe(count)
+    /* Each start makes a new key: the old address opens nothing. */
+    expect(engine.endpoint()!.ws).not.toBe(endpoint)
     await engine.close()
   })
 

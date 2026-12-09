@@ -1,0 +1,62 @@
+name: real browser
+
+# The tests that start a real Chromium (`*.real.test.ts`, gated on KEHIKOT_BROWSER_REAL=1): the DevTools
+# protocol on a pipe and only through the module's proxy, and kept pages frozen out of sight. The default
+# suite (ci.yml) never launches a browser; this runs them on GitHub's runners, never on a person's machine.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-browser-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      # The protocol is a git dependency; a runner has no SSH key.
+      - name: Fetch GitHub dependencies over https
+        run: |
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Playwright's Chromium
+        run: bunx playwright-core install chromium
+
+      # Ubuntu 24.04 keeps unprivileged user namespaces from Chromium's sandbox unless allowed; the module
+      # keeps the sandbox on (no --no-sandbox), so the runner allows it rather than the test turning it off.
+      - name: Let Chromium's sandbox run
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: The real-browser tests
+        env:
+          KEHIKOT_BROWSER_REAL: '1'
+        shell: bash
+        # The DevTools suite skipped is a gate that did not open, not a pass: the run fails on it.
+        run: |
+          set -o pipefail
+          bun test test/cdp.real.test.ts test/frozen.real.test.ts 2>&1 | tee real.log
+          if grep -q '(skip) the DevTools protocol of a real browser' real.log; then echo "::error::The real-browser tests were skipped; KEHIKOT_BROWSER_REAL did not reach them."; exit 1; fi
