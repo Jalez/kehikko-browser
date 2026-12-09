@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 
@@ -50,16 +50,25 @@ export function profileDir(env: Env = process.env, platform: string = process.pl
 }
 
 /**
- * Where Chromium keeps its HTTP cache: the temporary directory (`kehikot-browser-cache`), never the profile.
- * `KEHIKOT_BROWSER_CACHE` overrides it.
+ * Where Chromium keeps its HTTP cache: the user's cache directory, never the profile — `~/Library/Caches/Kehikot/
+ * browser` (macOS), `$XDG_CACHE_HOME/kehikot/browser` or `~/.cache/kehikot/browser` (Linux), `%LOCALAPPDATA%\Kehikot\
+ * Cache\browser` (Windows), the place each system names for files a program can make again (Apple's File System
+ * Programming Guide, the XDG Base Directory Specification). `KEHIKOT_BROWSER_CACHE` overrides it.
  *
  * The profile keeps what a person would miss — cookies, logins, site storage — where it always was. The cache
  * is what Chromium writes on nearly every page load, and on a work machine an antivirus scans each of those
- * files; in the temporary directory, small (`DISK_CACHE_BYTES`) and without the GPU shader cache, it is a
- * bounded scratch that costs a re-download at worst.
+ * files; small (`DISK_CACHE_BYTES`), without the GPU shader cache, and in the one Kehikot cache folder IT can
+ * leave out of a scan, it costs a re-download at worst.
  */
-export function diskCacheDir(env: Env = process.env): string {
-  return env.KEHIKOT_BROWSER_CACHE || join(tmpdir(), 'kehikot-browser-cache')
+export function diskCacheDir(env: Env = process.env, platform: string = process.platform): string {
+  if (env.KEHIKOT_BROWSER_CACHE) return env.KEHIKOT_BROWSER_CACHE
+  const home = env.HOME || homedir()
+  // kehikot-storage: allow the user's cache directory (macOS), for Chromium's HTTP cache; never project data
+  if (platform === 'darwin') return join(home, 'Library', 'Caches', 'Kehikot', 'browser')
+  // kehikot-storage: allow the user's cache directory (Windows), for Chromium's HTTP cache; never project data
+  if (platform === 'win32') return join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Kehikot', 'Cache', 'browser')
+  // kehikot-storage: allow the user's cache directory (XDG), for Chromium's HTTP cache; never project data
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'kehikot', 'browser')
 }
 
 /** The most Chromium's HTTP cache may hold: enough for a page's own scripts and images, not the web's. */
@@ -351,7 +360,7 @@ export class Engine {
     const dir = profileDir(this.env)
     mkdirSync(dir, { recursive: true })
     const cache = diskCacheDir(this.env)
-    /* The person's alone: a shared temporary directory (Linux's /tmp) must not let another user read it. */
+    /* The person's alone, as their browser's cache should be. */
     mkdirSync(cache, { recursive: true, mode: 0o700 })
     const port = await freePortFrom(preferredCdpPort(this.modulePort(), this.env))
     const headless = this.env.KEHIKOT_BROWSER_HEADLESS !== '0'
