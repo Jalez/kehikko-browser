@@ -56,6 +56,14 @@ describe('restoring and recording', () => {
     expect(restoreFrom({ ...places, [key]: visit('https://a.example/') }, key)).toMatchObject({ url: 'https://a.example/', key })
   })
 
+  test('an older key that reads like an instance key (epic:x) is never taken for another module’s', () => {
+    expect(spaceOfKey('epic:auth')).toEqual({ ids: ['auth'], picked: [] })
+    /* A space with no page of its own restores what an older release kept for it under `epic:auth`. */
+    expect(restoreFrom({ 'epic:auth': visit('https://older.example/') }, 'auth:kehikot.browser')).toMatchObject({ url: 'https://older.example/', key: 'epic:auth' })
+    /* Another module's instance key is not this space's older entry, and not one of this module's own. */
+    expect(restoreFrom({ 'auth:kehikot.other': visit('https://other.example/') }, 'auth:kehikot.browser')).toBeNull()
+  })
+
   test('recording keeps the address at that place and nowhere else', () => {
     const here = olderKey({ epic: 'e', parts: ['a'], kehikko: 'k' })
     const there = olderKey({ epic: 'e', parts: ['b'], kehikko: 'k' })

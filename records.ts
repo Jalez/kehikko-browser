@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { kehikotDir, moduleDir } from 'kehikot-module-protocol'
+import { kehikotDir } from 'kehikot-module-protocol'
 
-import { ID } from './manifest.ts'
-import { escapes, escapesAny, projectRoot, type Result } from './store.ts'
+import { escapes, escapesAny, homeOf, projectRoot, type Result } from './store.ts'
 
 /**
- * The folders the skills leave behind, under this module's own folder in the project:
+ * The folders the skills leave behind, under this module's own folder in the project (Root's
+ * `.kehikot/modules/browser/` once the project is on the tree of spaces: they are the whole
+ * project's; `homeOf` says which):
  *
  *   <project>/.kehikot/browser/walkthroughs/<id>/   (src/lib/runs.ts)
  *   <project>/.kehikot/browser/repros/<id>/          (src/lib/runs.ts)
@@ -30,7 +31,9 @@ export function recordDir(projectPath: string | null | undefined, area: Area, na
   if (!NAME.test(name)) return { ok: false, error: `"${name.slice(0, 40)}" is not a record's name.` }
   const root = projectRoot(projectPath)
   if (!root.ok) return root
-  const mine = moduleDir(root.value, ID)!
+  const home = homeOf(root.value)
+  if (!home.ok) return home
+  const mine = home.value.dir
   const levels = [kehikotDir(root.value)!, mine, join(mine, area), join(mine, area, name)]
   const escaped = escapesAny(root.value, levels)
   if (escaped) return { ok: false, error: escaped }
@@ -47,7 +50,9 @@ export function recordDir(projectPath: string | null | undefined, area: Area, na
 export function listRecords(projectPath: string | null | undefined, area: Area): Result<string[]> {
   const root = projectRoot(projectPath)
   if (!root.ok) return root
-  const dir = join(moduleDir(root.value, ID)!, area)
+  const home = homeOf(root.value)
+  if (!home.ok) return home
+  const dir = join(home.value.dir, area)
   if (!existsSync(dir)) return { ok: true, value: [] }
   const escaped = escapes(root.value, dir)
   if (escaped) return { ok: false, error: escaped }

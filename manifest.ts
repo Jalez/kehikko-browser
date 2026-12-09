@@ -35,7 +35,7 @@ export const DECLARED: Manifest = manifestSchema.parse({
   /* The format of what this module keeps under `.kehikot/`. Raise it only in
      the release that first writes data an older release cannot read; a host
      then refuses to run an older release against that project. */
-  dataVersion: 1,
+  dataVersion: 2,
   summary: 'A real browser in a container: the issues and pull requests the canvas picks, and the app you are building, with agents and Playwright driving the same page.',
   /* Where a host files this module in its list, most fitting first. */
   tags: ['review', 'code'],
@@ -65,8 +65,9 @@ export const DECLARED: Manifest = manifestSchema.parse({
   reacts: ['selection', 'tracker', 'parts', 'address'],
   declares: {
     protocol: `>=${PROTOCOL} <${PROTOCOL + 1}`,
-    /* trackers:read for `tracker.get` (a picked ref's page); state:keep for whether this container follows picks. */
-    uses: ['trackers:read', 'state:keep'],
+    /* trackers:read for `tracker.get` (a picked ref's page); state:keep for whether this container follows picks;
+       spaces:read for `spaces.tree`: on the tree of spaces, which space keeps which place. */
+    uses: ['trackers:read', 'state:keep', 'spaces:read'],
     /* True because this module keeps material and takes writes: the host then
        frames it on its real origin, so its scripts, `/api` calls and its
        stream socket are plain same-origin requests. See vite.config.ts. */

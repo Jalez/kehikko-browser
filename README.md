@@ -155,16 +155,26 @@ whoever called the MCP door on this machine.
 
 ## Data
 
-- `<project>/.kehikot/browser/saved.json` — saved addresses.
-- `<project>/.kehikot/browser/places.json` — the address last shown at each place.
-- `<project>/.kehikot/browser/settings.json` — Browser's settings, written only through the host's settings form.
-- `<project>/.kehikot/browser/walkthroughs/<id>/` — `walkthrough.json` and a
-  screenshot per step (`01.png`, …).
-- `<project>/.kehikot/browser/repros/<id>/` — `repro.json`, a screenshot per
-  step, and `comment.md`, the evidence as text for the issue.
-- `<project>/.kehikot/browser/shots/<ref>/` — `shots.json` and
+Once Kehikot keeps the project as a tree of spaces, the whole project's data is
+in Root's folder, `<project>/.kehikot/modules/browser/`, and each space keeps the
+page it last showed in its own folder, so a space you move keeps its page:
+
+- `places.json` in each space's `modules/browser/` — the address last shown in
+  that space (Root's beside the rest).
+- `saved.json` — saved addresses.
+- `settings.json` — Browser's settings, written only through the host's settings form.
+- `walkthroughs/<id>/` — `walkthrough.json` and a screenshot per step (`01.png`, …).
+- `repros/<id>/` — `repro.json`, a screenshot per step, and `comment.md`, the
+  evidence as text for the issue.
+- `shots/<ref>/` — `shots.json` and
   `<screen>--<width>x<height>--<theme>--<before|after>.png`; `post/` holds what
   is sent once you said OK.
+- `moved.json` (Root's) — what moved in from the folder below.
+
+`<project>/.kehikot/browser/` — all of the above in one folder, before the
+project moved to the tree of spaces. The first time Browser opens such a project
+it moves each space's page into that space's folder and the rest into Root's;
+the old folder is kept, untouched, for you to remove.
 
 ## Development
 
