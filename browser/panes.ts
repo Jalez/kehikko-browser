@@ -262,6 +262,22 @@ export class Panes {
     await session.send('Input.insertText', { text: text.slice(0, 100_000) }).catch(() => {})
   }
 
+  /** What is selected in a pane, for the person's copy: the browser's clipboard is not theirs. '' for none. */
+  async selectedText(key: string): Promise<string> {
+    const pane = this.#panes.get(key)
+    if (!pane) return ''
+    return pane.page
+      .evaluate(() => {
+        const active = document.activeElement as HTMLInputElement | null
+        if (active && typeof active.selectionStart === 'number' && typeof active.value === 'string' && active.type !== 'password') {
+          return active.value.slice(active.selectionStart ?? 0, active.selectionEnd ?? 0)
+        }
+        return String(getSelection() ?? '')
+      })
+      .then((text) => (typeof text === 'string' ? text.slice(0, 1_000_000) : ''))
+      .catch(() => '')
+  }
+
   async reload(key: string): Promise<void> {
     const pane = this.#panes.get(key)
     if (!pane) return
