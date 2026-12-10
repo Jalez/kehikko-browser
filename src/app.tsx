@@ -153,6 +153,8 @@ export function Browser({
   const frames = useRef<((frame: Frame) => void) | null>(null)
   /* Panes (protocol 2.166.0): each one's frames by its number, what each shows, and the ones the person closed (by `at`). */
   const paneFrames = useRef(new Map<number, (frame: Frame) => void>())
+  /* Each pane's copy (⌘C): the selection it answered with, to the person's clipboard through that pane's viewer. */
+  const paneCopies = useRef(new Map<string, (text: string) => void>())
   const [paneStates, setPaneStates] = useState<Record<string, PaneState>>({})
   const [closedPanes, setClosedPanes] = useState<Record<string, string | null>>({})
   const [connections, setConnections] = useState(0)
@@ -257,7 +259,7 @@ export function Browser({
         },
         status: setStatus,
         dialog: setDialog,
-        copied: (text) => copied.current?.(text),
+        copied: (text, pane) => (pane ? paneCopies.current.get(pane)?.(text) : copied.current?.(text)),
         said: (text) => {
           /* The server says something only when a press failed: a navigation that did not happen turns the cover into its failure. */
           const now = openingRef.current
@@ -869,7 +871,7 @@ export function Browser({
         </p>
       ) : null}
       {paneAsks.length > 0 ? (
-        <PanesView key={connections} stream={stream} asks={paneAsks} states={paneStates} frames={paneFrames} onClose={closePane} />
+        <PanesView key={connections} stream={stream} asks={paneAsks} states={paneStates} frames={paneFrames} copies={paneCopies} onClose={closePane} />
       ) : null}
       <div className={paneAsks.length > 0 ? 'hidden' : 'relative flex min-h-0 flex-1 flex-col'}>
         <Viewer stream={stream} frames={frames} onCopied={copied} />

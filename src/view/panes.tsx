@@ -17,6 +17,7 @@ export function PanesView({
   asks,
   states,
   frames,
+  copies,
   onClose,
 }: {
   stream: Pick<Stream, 'send' | 'paneSink'>
@@ -24,6 +25,8 @@ export function PanesView({
   /** What each pane shows, by key, as the server said. */
   states: Readonly<Record<string, PaneState>>
   frames: { current: Map<number, (frame: Frame) => void> }
+  /** Where each pane's copy (⌘C) answer is handed, by pane key; optional, so a fixture needs none. */
+  copies?: { current: Map<string, (text: string) => void> }
   onClose(ask: PaneAsk): void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -83,7 +86,7 @@ export function PanesView({
         style={layout.mode === 'grid' ? { gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` } : undefined}
       >
         {shown.map((ask) => (
-          <Pane key={ask.key} stream={stream} ask={ask} state={states[ask.key] ?? null} frames={frames} onClose={() => onClose(ask)} />
+          <Pane key={ask.key} stream={stream} ask={ask} state={states[ask.key] ?? null} frames={frames} copies={copies} onClose={() => onClose(ask)} />
         ))}
       </div>
     </div>
@@ -95,12 +98,14 @@ function Pane({
   ask,
   state,
   frames,
+  copies,
   onClose,
 }: {
   stream: Pick<Stream, 'send' | 'paneSink'>
   ask: PaneAsk
   state: PaneState | null
   frames: { current: Map<number, (frame: Frame) => void> }
+  copies?: { current: Map<string, (text: string) => void> }
   onClose(): void
 }) {
   const title = paneTitle(ask, state?.title)
@@ -114,6 +119,13 @@ function Pane({
     map.set(n, (frame) => mine.current?.(frame))
     return () => void map.delete(n)
   }, [frames, n])
+  /* Its copy answer goes to its own viewer, which writes the person's clipboard. */
+  useEffect(() => {
+    const map = copies?.current
+    if (!map) return
+    map.set(ask.key, (text) => copied.current?.(text))
+    return () => void map.delete(ask.key)
+  }, [copies, ask.key])
   const sink = useRef(stream.paneSink(ask.key))
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-background" aria-label={title} data-pane={ask.key}>
