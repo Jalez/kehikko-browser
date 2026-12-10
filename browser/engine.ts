@@ -1205,6 +1205,28 @@ export class Engine {
     }
   }
 
+  /**
+   * A page of the browser that is never adopted, never in front and never streamed by the engine: a pane's
+   * (`panes.ts`, protocol 2.166.0), which casts and takes input on its own session. `release` closes it.
+   */
+  async quietPage(): Promise<{ page: Page; context: BrowserContext }> {
+    const context = await this.ready()
+    this.quietNext = true
+    let page: Page
+    try {
+      page = await context.newPage()
+    } finally {
+      this.quietNext = false
+    }
+    this.quiet.add(page)
+    return { page, context }
+  }
+
+  async release(page: Page): Promise<void> {
+    await page.close().catch(() => {})
+    this.quiet.delete(page)
+  }
+
   /* ------------------------------------------------------------------ *
    * Chromium's own DevTools, for the page in front.
    * ------------------------------------------------------------------ */

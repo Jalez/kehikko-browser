@@ -28,6 +28,8 @@ export interface Host
     ProtocolHost<Kept>,
     'where' | 'project' | 'projectPath' | 'epic' | 'theme' | 'request' | 'header' | 'selection' | 'parts' | 'kehikko' | 'kept' | 'read' | 'remember' | 'address'
   >,
+    /* 2.166.0: the newest address per sender and slot, one pane each. Optional, so a screen renders in a test without it. */
+    Partial<Pick<ProtocolHost<Kept>, 'addresses'>>,
     /* The footer (2.38.0), whether the page is on screen (2.45.0) and which footer kinds the host draws (2.46.0):
        optional, so a screen renders in a test without them. */
     Partial<Pick<ProtocolHost<Kept>, 'footer' | 'drawsFooter' | 'visible' | 'footerKinds' | 'ready' | 'loading'>> {

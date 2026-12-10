@@ -17,9 +17,11 @@ import { EmptySpace } from '@/view/empty'
 import type { Saved } from '@/lib/saved'
 import { ConsoleView, RunsView, ShotsView, VIEWS, appendEntry, type View } from '@/view/panels'
 import { Viewer } from '@/view/viewer'
+import { PanesView } from '@/view/panes'
+import { panesFrom, type PaneAsk } from '@/lib/panes'
 import { Sheet } from '@/view/sheet'
 import { api as realApi, type Api, type Endpoint } from '@/wire/api'
-import { Stream, type ConsoleEntry, type Dialog, type Frame, type PageNotice, type PageState, type Placed, type Status } from '@/wire/stream'
+import { Stream, type ConsoleEntry, type Dialog, type Frame, type PageNotice, type PageState, type PaneState, type Placed, type Status } from '@/wire/stream'
 import { useKehikot, type Host } from '@/wire/use-kehikot'
 import { ID } from '../manifest.ts'
 
@@ -149,6 +151,11 @@ export function Browser({
   const [focus, setFocus] = useState<string | null>(null)
   const [lines, setLines] = useState<{ entries: ConsoleEntry[]; dropped: number }>({ entries: [], dropped: 0 })
   const frames = useRef<((frame: Frame) => void) | null>(null)
+  /* Panes (protocol 2.166.0): each one's frames by its number, what each shows, and the ones the person closed (by `at`). */
+  const paneFrames = useRef(new Map<number, (frame: Frame) => void>())
+  const [paneStates, setPaneStates] = useState<Record<string, PaneState>>({})
+  const [closedPanes, setClosedPanes] = useState<Record<string, string | null>>({})
+  const [connections, setConnections] = useState(0)
   const copied = useRef<((text: string) => void) | null>(null)
   const server = useServerStanding()
   /* What is being opened, from the moment it is asked until the new page's first frame (see `opening.ts`). */
@@ -269,7 +276,18 @@ export function Browser({
           }
           setSaid(text)
         },
-        open: setConnected,
+        open: (on) => {
+          setConnected(on)
+          /* A new connection may be a new server: the panes are asked for again (they are opened again only where they are gone). */
+          if (on) setConnections((n) => n + 1)
+        },
+        paneFrame: (n, frame) => paneFrames.current.get(n)?.(frame),
+        pane: (state) => setPaneStates((was) => ({ ...was, [state.key]: state })),
+        paneClosed: (key) =>
+          setPaneStates((was) => {
+            const { [key]: _gone, ...rest } = was
+            return rest
+          }),
         console: (entry) => setLines((now) => ({ ...now, entries: appendEntry(now.entries, entry) })),
         consoleCleared: () => setLines({ entries: [], dropped: 0 }),
         placed: (placed) => {
@@ -805,6 +823,12 @@ export function Browser({
 
   if (server === 'stale') return <Cover state="stale" name="Browser" onRetry={() => location.reload()} />
 
+  const paneAsks: PaneAsk[] = host.where === 'hosted' ? panesFrom(host.addresses, closedPanes, ID) : []
+  const closePane = (ask: PaneAsk) => {
+    stream.send({ t: 'close', pane: ask.key })
+    setClosedPanes((was) => ({ ...was, [ask.key]: ask.at }))
+  }
+
   return (
     <div data-kehikot-page className="flex h-screen flex-col text-sm">
       {drawsField ? null : drawsFooter ? (
@@ -844,7 +868,10 @@ export function Browser({
           </button>
         </p>
       ) : null}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      {paneAsks.length > 0 ? (
+        <PanesView key={connections} stream={stream} asks={paneAsks} states={paneStates} frames={paneFrames} onClose={closePane} />
+      ) : null}
+      <div className={paneAsks.length > 0 ? 'hidden' : 'relative flex min-h-0 flex-1 flex-col'}>
         <Viewer stream={stream} frames={frames} onCopied={copied} />
         {readingShown ? <div className="bg-background absolute inset-0" data-testid="reading-place" /> : null}
         {emptyShown ? <EmptySpace api={api} projectPath={projectPath} placeKey={key} onOpen={(url) => go(url)} /> : null}

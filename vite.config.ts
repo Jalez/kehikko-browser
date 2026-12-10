@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 import { doors, originFor, serves } from 'kehikot-module-protocol/serve'
 import { defineConfig, type Plugin } from 'vite'
 
-import { ENGINE, serving, stopEngine } from './browser/index.ts'
+import { ENGINE, PANES, serving, stopEngine } from './browser/index.ts'
 import { serveStream } from './browser/stream.ts'
 import { BUILD, MANIFEST, TICKET, answer, ours, servingAt, stream as events } from './doors.ts'
 import { ID, PREFERRED_PORT } from './manifest.ts'
@@ -33,7 +33,7 @@ function stream(): Plugin {
         serving(port)
         /* The skills name the origin they reach this module at: the one it really bound. */
         servingAt(originFor(port))
-        serveStream(http as never, port, ENGINE, TICKET, (line) => server.config.logger.info(line))
+        serveStream(http as never, port, ENGINE, TICKET, (line) => server.config.logger.info(line), PANES)
       })
       http.once('close', () => void stopEngine())
     },

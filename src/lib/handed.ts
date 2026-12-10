@@ -28,6 +28,8 @@ export interface Handed {
 export function addressToOpen(address: SharedAddress | null | undefined, actedAt: string | null | undefined): Handed | null {
   if (!address) return null
   if (address.by === ID) return null
+  /* A slotted address is a pane of its own (protocol 2.166.0, `panes.ts`), never the page in front. */
+  if (address.slot !== undefined) return null
   if (!isWebAddress(address.url)) return null
   if (!addressIsNews(address, actedAt ? { at: actedAt, url: null } : null)) return null
   return {

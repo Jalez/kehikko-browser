@@ -1,6 +1,7 @@
 import { PREFERRED_PORT } from '../manifest.ts'
 import { sweepDevtoolsProfiles } from './devtools.ts'
 import { Engine } from './engine.ts'
+import { Panes } from './panes.ts'
 
 /**
  * The one browser this process runs. Its DevTools endpoint is placed relative
@@ -16,6 +17,9 @@ export function bindPort(port: number): void {
 const log = (line: string) => console.log(line)
 
 export const ENGINE = new Engine(() => bound || Number(process.env.PORT) || PREFERRED_PORT, log)
+
+/** The panes beside the page in front (protocol 2.166.0, `panes.ts`): pages of the same browser, one per slot. */
+export const PANES = new Panes(ENGINE)
 
 /**
  * What both servers do once they are listening: say the port they bound, and
