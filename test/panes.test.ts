@@ -7,7 +7,7 @@ import type { PaneListener, Panes } from '../browser/panes.ts'
 import { streamSession, type Connection } from '../browser/stream.ts'
 import { frameMessage, readFrame } from '../src/lib/frame.ts'
 import { addressToOpen } from '../src/lib/handed.ts'
-import { TABS_UNDER, layoutOf, paneTitle, panesFrom } from '../src/lib/panes.ts'
+import { TABS_UNDER, groupsOf, layoutOf, paneTitle, panesFrom } from '../src/lib/panes.ts'
 import { ID } from '../manifest.ts'
 
 /** Panes (protocol 2.166.0): one page per sender and slot, side by side, each its own. */
@@ -44,12 +44,33 @@ describe('which panes', () => {
 })
 
 describe('how they are laid out', () => {
-  test('two side by side when wide, stacked when tall; three in a row wide, a grid when square', () => {
-    expect(layoutOf(2, 1200, 600)).toEqual({ mode: 'grid', columns: 2, rows: 1 })
-    expect(layoutOf(2, 500, 1000)).toEqual({ mode: 'grid', columns: 1, rows: 2 })
-    expect(layoutOf(3, 1600, 500)).toEqual({ mode: 'grid', columns: 3, rows: 1 })
-    expect(layoutOf(3, 900, 800)).toMatchObject({ mode: 'grid', columns: 2, rows: 2 })
-    expect(layoutOf(1, 200, 200)).toEqual({ mode: 'grid', columns: 1, rows: 1 })
+  test('two side by side when wide, stacked when tall', () => {
+    expect(layoutOf(2, 1200, 600)).toEqual({ mode: 'grid', direction: 'columns', groups: [1, 1] })
+    expect(layoutOf(2, 500, 1000)).toEqual({ mode: 'grid', direction: 'columns', groups: [2] })
+    expect(layoutOf(1, 200, 200)).toEqual({ mode: 'grid', direction: 'columns', groups: [1] })
+  })
+
+  test('three: three columns when very wide, one large beside two when wide, one above two when square; never a hole', () => {
+    expect(layoutOf(3, 1600, 500)).toEqual({ mode: 'grid', direction: 'columns', groups: [1, 1, 1] })
+    expect(layoutOf(3, 1200, 700)).toEqual({ mode: 'grid', direction: 'columns', groups: [1, 2] })
+    expect(layoutOf(3, 900, 800)).toEqual({ mode: 'grid', direction: 'rows', groups: [1, 2] })
+    expect(layoutOf(3, 400, 1200)).toMatchObject({ mode: 'grid', groups: [3] })
+  })
+
+  test('every count at every shape fills every cell', () => {
+    for (let count = 2; count <= 8; count++) {
+      for (const [width, height] of [[1600, 500], [1200, 700], [900, 800], [700, 800], [400, 1200]]) {
+        const layout = layoutOf(count, width!, height!)
+        expect(layout.mode).toBe('grid')
+        if (layout.mode === 'grid') expect(layout.groups.reduce((a, b) => a + b, 0)).toBe(count)
+      }
+    }
+  })
+
+  test('groups as even as can be, the smaller first', () => {
+    expect(groupsOf(3, 2)).toEqual([1, 2])
+    expect(groupsOf(5, 2)).toEqual([2, 3])
+    expect(groupsOf(4, 2)).toEqual([2, 2])
   })
 
   test('tabs only under 380 px wide', () => {

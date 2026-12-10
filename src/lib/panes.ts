@@ -34,24 +34,46 @@ export function panesFrom(addresses: readonly SharedAddress[] | null | undefined
   return out.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }))
 }
 
-export type Layout = { mode: 'tabs' } | { mode: 'grid'; columns: number; rows: number }
+/**
+ * How panes fill the container: tabs, or groups side by side. `direction: 'rows'` stacks rows, each group a row of
+ * panes side by side; `'columns'` puts columns side by side, each group a column of stacked panes. Every cell holds a
+ * pane: never an empty one.
+ */
+export type Layout = { mode: 'tabs' } | { mode: 'grid'; direction: 'rows' | 'columns'; groups: number[] }
+
+/** The shape a pane reads best at, width over height. */
+const BEST_SHAPE = 1.3
+
+/** `count` split into `parts` groups as evenly as can be, the smaller first (`[1, 2]`: one large, two beside it). */
+export function groupsOf(count: number, parts: number): number[] {
+  const base = Math.floor(count / parts)
+  const more = count % parts
+  return Array.from({ length: parts }, (_, at) => base + (at >= parts - more ? 1 : 0))
+}
 
 /**
- * How `count` panes fill a container `width` × `height`: tabs under `TABS_UNDER` px wide, else the grid whose panes are
- * closest to the container's own shape (so two side by side when wide, stacked when tall).
+ * How `count` panes fill a container `width` × `height`: tabs under `TABS_UNDER` px wide; else, of every way of
+ * putting them in rows or in columns with no empty cell, the one whose panes are closest to `BEST_SHAPE` on average.
+ * So three in a wide container are three columns, or one large beside two stacked; never a 2×2 with a hole.
  */
 export function layoutOf(count: number, width: number, height: number): Layout {
-  if (count <= 1) return { mode: 'grid', columns: 1, rows: 1 }
+  if (count <= 1) return { mode: 'grid', direction: 'columns', groups: [1] }
   if (width < TABS_UNDER) return { mode: 'tabs' }
-  let best = { columns: count, rows: 1, score: Infinity }
-  for (let columns = 1; columns <= count; columns++) {
-    const rows = Math.ceil(count / columns)
-    const paneShape = width / columns / (height / rows)
-    /* A pane as wide as it is tall-ish reads best; empty cells cost a little. */
-    const score = Math.abs(Math.log(paneShape / 1.3)) + (columns * rows - count) * 0.15
-    if (score < best.score) best = { columns, rows, score }
+  let best: { direction: 'rows' | 'columns'; groups: number[]; score: number } = { direction: 'columns', groups: [count], score: Infinity }
+  for (const direction of ['columns', 'rows'] as const) {
+    for (let parts = 1; parts <= count; parts++) {
+      const groups = groupsOf(count, parts)
+      let total = 0
+      for (const inGroup of groups) {
+        /* A group is a column (stacked panes) or a row (panes side by side), and the groups share the other way. */
+        const shape = direction === 'columns' ? width / parts / (height / inGroup) : width / inGroup / (height / parts)
+        total += inGroup * Math.abs(Math.log(shape / BEST_SHAPE))
+      }
+      const score = total / count
+      if (score < best.score - 1e-9) best = { direction, groups, score }
+    }
   }
-  return { mode: 'grid', columns: best.columns, rows: best.rows }
+  return { mode: 'grid', direction: best.direction, groups: best.groups }
 }
 
 /** A pane's title as a person reads it: the page's, else the sender's title, else its host and path. Text only. */

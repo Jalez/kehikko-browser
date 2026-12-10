@@ -81,16 +81,36 @@ export function PanesView({
           })}
         </div>
       ) : null}
-      <div
-        className="grid min-h-0 flex-1 gap-px bg-border"
-        style={layout.mode === 'grid' ? { gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` } : undefined}
-      >
-        {shown.map((ask) => (
-          <Pane key={ask.key} stream={stream} ask={ask} state={states[ask.key] ?? null} frames={frames} copies={copies} onClose={() => onClose(ask)} />
-        ))}
-      </div>
+      {layout.mode === 'tabs' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {shown.map((ask) => (
+            <Pane key={ask.key} stream={stream} ask={ask} state={states[ask.key] ?? null} frames={frames} copies={copies} onClose={() => onClose(ask)} />
+          ))}
+        </div>
+      ) : (
+        <div className={`flex min-h-0 flex-1 gap-px bg-border ${layout.direction === 'columns' ? 'flex-row' : 'flex-col'}`} data-panes-groups={layout.groups.join('+')}>
+          {groupsAt(shown, layout.groups).map((group, at) => (
+            <div key={at} className={`flex min-h-0 min-w-0 flex-1 gap-px ${layout.direction === 'columns' ? 'flex-col' : 'flex-row'}`}>
+              {group.map((ask) => (
+                <Pane key={ask.key} stream={stream} ask={ask} state={states[ask.key] ?? null} frames={frames} copies={copies} onClose={() => onClose(ask)} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
+}
+
+/** The panes cut into the layout's groups, in order. */
+function groupsAt<T>(items: readonly T[], groups: readonly number[]): T[][] {
+  const out: T[][] = []
+  let at = 0
+  for (const size of groups) {
+    out.push(items.slice(at, at + size))
+    at += size
+  }
+  return out
 }
 
 function Pane({
@@ -128,7 +148,7 @@ function Pane({
   }, [copies, ask.key])
   const sink = useRef(stream.paneSink(ask.key))
   return (
-    <section className="flex min-h-0 min-w-0 flex-col bg-background" aria-label={title} data-pane={ask.key}>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" aria-label={title} data-pane={ask.key}>
       <header className="flex h-7 min-w-0 shrink-0 items-center gap-1 border-b px-2 text-xs">
         <span className="min-w-0 flex-1 truncate" title={title} data-testid="pane-title">
           {title}
