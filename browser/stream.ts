@@ -340,6 +340,8 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
         return on.key(key, { type: m.type === 'up' ? 'up' : 'down', key: String(m.key ?? ''), code: String(m.code ?? ''), keyCode: num(m.keyCode), modifiers: num(m.modifiers), repeat: m.repeat === true })
       case 'text':
         return on.insertText(key, String(m.text ?? ''))
+      case 'copy':
+        return send({ t: 'copied', pane: key, text: await on.selectedText(key) })
       default:
         return
     }

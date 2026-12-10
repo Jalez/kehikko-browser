@@ -107,6 +107,7 @@ describe('on the socket', () => {
       wheel: async () => {},
       key: async (key: string) => void calls.push(`key ${key}`),
       insertText: async () => {},
+      selectedText: async (key: string) => `selected in ${key}`,
     } as unknown as Panes
     const engine = { endpoint: () => null, resize: async () => {}, watch: (_: Listener) => () => {}, shown: async () => {}, mouse: async () => void calls.push('page mouse') } as unknown as Engine
     const sent: string[] = []
@@ -125,6 +126,9 @@ describe('on the socket', () => {
     expect(readFrame(frames[0]!.slice().buffer)?.pane).toBe(2)
     heard!.state!({ key: 'kehikot.try/view-0', n: 2, url: 'http://127.0.0.1:5281/', title: 'Kehikot', loading: false })
     expect(sent.some((one) => one.includes('"t":"pane"') && one.includes('Kehikot'))).toBe(true)
+    held.heard(JSON.stringify({ t: 'copy', pane: 'kehikot.try/view-1' }))
+    await Bun.sleep(0)
+    expect(sent.map((one) => JSON.parse(one)).find((one) => one.t === 'copied')).toEqual({ t: 'copied', pane: 'kehikot.try/view-1', text: 'selected in kehikot.try/view-1' })
     held.heard(JSON.stringify({ t: 'shown', on: false }))
     expect(seen).toBe(0)
     held.ended()

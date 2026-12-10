@@ -40,7 +40,8 @@ export interface StreamEvents {
   page?(state: PageState): void
   status?(status: Status): void
   dialog?(dialog: Dialog | null): void
-  copied?(text: string): void
+  /** What was selected, for the person's clipboard: in the page in front, or in a pane (`pane`, 2.166.0). */
+  copied?(text: string, pane?: string): void
   said?(text: string): void
   open?(connected: boolean): void
   /** One thing the page said, for View › Console. */
@@ -161,7 +162,7 @@ export class Stream {
           this.events.dialog?.((m.dialog as Dialog | null) ?? null)
           break
         case 'copied':
-          this.events.copied?.(String(m.text ?? ''))
+          this.events.copied?.(String(m.text ?? ''), typeof m.pane === 'string' ? m.pane : undefined)
           break
         case 'said':
           this.events.said?.(String(m.text ?? ''))
