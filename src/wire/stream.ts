@@ -54,6 +54,26 @@ export interface StreamEvents {
   notice?(key: string, notice: PageNotice): void
   /** Whether the page at a place is refreshed by itself (`asIs`: never). */
   asIs?(key: string, on: boolean): void
+  /** 2.166.0: a pane's frame, by the pane's number. */
+  paneFrame?(n: number, frame: Frame): void
+  /** 2.166.0: what a pane shows now. */
+  pane?(state: PaneState): void
+  /** 2.166.0: a pane is gone (closed, or its page went). */
+  paneClosed?(key: string): void
+}
+
+export interface PaneState {
+  key: string
+  n: number
+  url: string
+  title: string
+  loading: boolean
+}
+
+/** Where the viewer sends a page's input and size: the page in front's socket, or one pane on it. */
+export interface Sink {
+  send(message: Record<string, unknown>): boolean
+  resize(size: { width: number; height: number; scale: number }): void
 }
 
 export interface Placed {
@@ -115,7 +135,10 @@ export class Stream {
       /* A frame is the one binary message; everything else is JSON text. */
       if (event.data instanceof ArrayBuffer) {
         const frame = readFrame(event.data)
-        if (frame) this.events.frame?.({ data: new Blob([frame.image], { type: 'image/jpeg' }), width: frame.width, height: frame.height })
+        if (!frame) return
+        const made = { data: new Blob([frame.image], { type: 'image/jpeg' }), width: frame.width, height: frame.height }
+        if (frame.pane === 0) this.events.frame?.(made)
+        else this.events.paneFrame?.(frame.pane, made)
         return
       }
       let m: Record<string, unknown>
@@ -161,6 +184,13 @@ export class Stream {
         case 'as-is':
           if (typeof m.key === 'string') this.events.asIs?.(m.key, m.on === true)
           break
+        case 'pane':
+          if (typeof m.key === 'string' && typeof m.n === 'number')
+            this.events.pane?.({ key: m.key, n: m.n, url: String(m.url ?? ''), title: String(m.title ?? ''), loading: m.loading === true })
+          break
+        case 'pane-closed':
+          if (typeof m.key === 'string') this.events.paneClosed?.(m.key)
+          break
       }
     }
     ws.onclose = (event) => {
@@ -192,6 +222,14 @@ export class Stream {
   resize(size: { width: number; height: number; scale: number }): void {
     this.size = size
     this.send({ t: 'size', ...size })
+  }
+
+  /** One pane's input and size, on this socket: every message names the pane (`<sender>/<slot>`). */
+  paneSink(key: string): Sink {
+    return {
+      send: (message) => this.send({ ...message, pane: key }),
+      resize: (size) => void this.send({ t: 'size', pane: key, ...size }),
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws'
 
 import { frameMessage } from '../src/lib/frame.ts'
 import type { Engine, Listener } from './engine.ts'
+import type { Panes } from './panes.ts'
 
 /**
  * The socket between the browser and this module's own page: frames and page
@@ -65,7 +66,7 @@ export interface StreamSession {
   ended: () => void
 }
 
-export function serveStream(http: Server, port: number, engine: Engine, ticket: string, log: (line: string) => void): void {
+export function serveStream(http: Server, port: number, engine: Engine, ticket: string, log: (line: string) => void, panes: Panes | null = null): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MOST_READ })
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -89,6 +90,7 @@ export function serveStream(http: Server, port: number, engine: Engine, ticket: 
         },
         engine,
         ticket,
+        panes,
       )
       ws.on('message', (raw) => held.heard(String(raw)))
       ws.on('close', () => held.ended())
@@ -107,6 +109,7 @@ export function streamSockets(
   engine: Engine,
   ticket: string,
   log: (line: string) => void,
+  panes: Panes | null = null,
 ): { sockets: RunSockets<{ held: StreamSession | null; drained: (() => void)[] }>; stopAll: () => void } {
   const live = new Set<StreamSession>()
   return {
@@ -129,6 +132,7 @@ export function streamSockets(
           },
           engine,
           ticket,
+          panes,
         )
         ws.data.held = held
         live.add(held)
@@ -164,8 +168,18 @@ const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFin
  * ticket; after that, frames, page state and the console go out and the
  * person's input comes in.
  */
-export function streamSession(ws: Connection, engine: Engine, ticket: string): StreamSession {
+export function streamSession(ws: Connection, engine: Engine, ticket: string, panes: Panes | null = null): StreamSession {
   let stop: (() => void) | null = null
+  let stopPanes: (() => void) | null = null
+  /* Counted as a viewer of the panes while on screen (`Panes.seen`). */
+  let seeing = false
+  const see = (on: boolean) => {
+    if (!panes || seeing === on) return
+    seeing = on
+    panes.seen(on)
+  }
+  /* Each pane's frames go one at a time, like the page's: a slow viewer skips rather than queues. */
+  const paneBusy = new Set<number>()
   let gone = false
   let busy = false
   /* The viewer's page is hidden by its host: news still goes, frames do not. */
@@ -209,6 +223,18 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string): S
       }
       void engine.resize({ width: num(m.width, 1280), height: num(m.height, 800) }, num(m.scale, 1))
       stop = engine.watch(listener)
+      if (panes) {
+        stopPanes = panes.watch({
+          frame(n, frame) {
+            if (hidden || paneBusy.has(n) || !ws.open() || ws.buffered() > BEHIND) return
+            paneBusy.add(n)
+            ws.sendFrame(frameMessage(frame, n), () => paneBusy.delete(n))
+          },
+          state: (state) => send({ t: 'pane', ...state }),
+          closed: (key) => send({ t: 'pane-closed', key }),
+        })
+        see(true)
+      }
       return
     }
     void handle(m).catch((error: unknown) => send({ t: 'said', text: error instanceof Error ? error.message : String(error) }))
@@ -219,9 +245,13 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string): S
     if (gone) return
     gone = true
     stop?.()
+    stopPanes?.()
+    see(false)
   }
 
   async function handle(m: In): Promise<void> {
+    /* A pane's own input and bar (protocol 2.166.0): `pane` names it as `<sender>/<slot>`. */
+    if (typeof m.pane === 'string' && panes) return pane(panes, m.pane, m)
     switch (m.t) {
       case 'size':
         return engine.resize({ width: num(m.width, 1280), height: num(m.height, 800) }, num(m.scale, 1))
@@ -266,6 +296,7 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string): S
         return engine.stop()
       case 'shown':
         hidden = m.on === false
+        see(!hidden)
         return engine.shown(listener, !hidden)
       case 'dialog':
         return engine.answerDialog(m.accept === true, typeof m.text === 'string' ? m.text : undefined)
@@ -285,6 +316,30 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string): S
         engine.setAsIs(key, m.on === true)
         return send({ t: 'as-is', key, on: m.on === true })
       }
+      default:
+        return
+    }
+  }
+
+  async function pane(on: Panes, key: string, m: In): Promise<void> {
+    const box = { width: num(m.width, 640), height: num(m.height, 480) }
+    switch (m.t) {
+      case 'open':
+        return on.open(key, String(m.url ?? ''), typeof m.at === 'string' ? m.at.slice(0, 40) : null, box, num(m.scale, 1))
+      case 'size':
+        return on.resize(key, box, num(m.scale, 1))
+      case 'close':
+        return on.close(key)
+      case 'reload':
+        return on.reload(key)
+      case 'mouse':
+        return on.mouse(key, { type: String(m.type), x: num(m.x), y: num(m.y), button: String(m.button), buttons: num(m.buttons), clickCount: num(m.clickCount, 1), modifiers: num(m.modifiers) })
+      case 'wheel':
+        return on.wheel(key, { x: num(m.x), y: num(m.y), dx: num(m.dx), dy: num(m.dy), modifiers: num(m.modifiers) })
+      case 'key':
+        return on.key(key, { type: m.type === 'up' ? 'up' : 'down', key: String(m.key ?? ''), code: String(m.code ?? ''), keyCode: num(m.keyCode), modifiers: num(m.modifiers), repeat: m.repeat === true })
+      case 'text':
+        return on.insertText(key, String(m.text ?? ''))
       default:
         return
     }

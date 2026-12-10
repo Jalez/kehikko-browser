@@ -1,0 +1,9 @@
+{
+  "name": "kehikko-browser-visual",
+  "private": true,
+  "description": "The tool that photographs the Browser page in a fixture (.github/workflows/visual.yml). Not part of the module.",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
