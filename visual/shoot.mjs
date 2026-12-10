@@ -1,5 +1,5 @@
 // Photographs the Browser's panes (visual/fixture.tsx, built into visual/out/): two and three panes, at wide and
-// narrow widths (1200, 700, 380 and 300 px; under 380 they fold to tabs), light and dark. Writes PNGs to
+// narrow widths (1600, 1200, 700, 380 and 300 px; under 380 they fold to tabs), light and dark. Writes PNGs to
 // visual/shots/ and fails when a page is wider than its window, the page threw, a pane's title is not cut with an
 // ellipsis inside its pane, or the layout is not what `layoutOf` says (tabs under 380 px, a grid otherwise).
 //
@@ -25,6 +25,7 @@ async function answer(route) {
 }
 
 const SIZES = [
+  [1600, 500],
   [1200, 700],
   [700, 800],
   [380, 640],
@@ -53,7 +54,14 @@ try {
             const style = getComputedStyle(el)
             return { cut: el.scrollWidth > el.clientWidth, ellipsis: style.textOverflow === 'ellipsis', tip: el.getAttribute('title') === el.textContent }
           })
-          return { wide: document.documentElement.scrollWidth, mode: panes?.getAttribute('data-panes-mode'), shown: document.querySelectorAll('[data-pane]').length, titles }
+          /* Every cell holds a pane: the panes' areas add up to the area they share. */
+          const area = (el) => {
+            const r = el.getBoundingClientRect()
+            return r.width * r.height
+          }
+          const grid = panes?.querySelector('[data-panes-groups]')
+          const filled = grid ? [...grid.querySelectorAll('[data-pane]')].reduce((sum, el) => sum + area(el), 0) / area(grid) : 1
+          return { wide: document.documentElement.scrollWidth, mode: panes?.getAttribute('data-panes-mode'), shown: document.querySelectorAll('[data-pane]').length, titles, filled, groups: grid?.getAttribute('data-panes-groups') ?? null }
         })
         const where = `${name} ${theme} ${width}`
         if (seen.wide > width) wrong.push(`${where}: the page is ${seen.wide} px wide`)
@@ -61,6 +69,7 @@ try {
         if (seen.mode !== (tabs ? 'tabs' : 'grid')) wrong.push(`${where}: ${seen.mode}, not ${tabs ? 'tabs' : 'a grid'}`)
         const count = name === 'three' ? 3 : 2
         if (seen.shown !== (tabs ? 1 : count)) wrong.push(`${where}: ${seen.shown} panes shown`)
+        if (seen.filled < 0.97) wrong.push(`${where}: the panes fill ${Math.round(seen.filled * 100)}% of their space (${seen.groups}): a cell is empty`)
         for (const title of seen.titles) {
           if (!title.ellipsis) wrong.push(`${where}: a pane's title is not cut with an ellipsis`)
           if (!title.tip) wrong.push(`${where}: a pane's title has no whole-title tooltip`)
