@@ -1,31 +1,28 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 
-import { Engine, UNLOAD_MARK, dirtyInPage, inPage } from '../browser/engine.ts'
+import { type Engine, UNLOAD_MARK, dirtyInPage, inPage } from '../browser/engine.ts'
 import { servePages } from '../bench/pages.ts'
+import { REAL } from './real-gate.ts'
+import { realEngine } from './real-server.ts'
 
 /**
  * Pages kept ready cost memory, not processor: a page out of sight runs no script. Against a real
  * Chromium, so only when asked (`KEHIKOT_BROWSER_REAL=1`), in a throwaway profile, headless, on
  * loopback pages: the default suite never launches a browser.
  */
-const REAL = process.env.KEHIKOT_BROWSER_REAL === '1'
 
 describe.skipIf(!REAL)('a kept page out of sight, in a real browser', () => {
-  let profile = ''
   let pages = { origin: '', stop: () => {} }
   let engine: Engine
+  let stop = async () => {}
   beforeAll(async () => {
-    profile = mkdtempSync(join(tmpdir(), 'kehikko-browser-frozen-'))
     pages = await servePages()
-    engine = new Engine(() => 47_900, () => {}, { ...process.env, KEHIKOT_BROWSER_PROFILE: profile, KEHIKOT_BROWSER_HEADLESS: '1' })
+    /* Behind a real server: the engine attaches its Playwright through the DevTools proxy. */
+    ;({ engine, stop } = await realEngine('kehikko-browser-frozen-'))
   })
   afterAll(async () => {
-    await engine?.end()
+    await stop()
     pages.stop()
-    if (profile) rmSync(profile, { recursive: true, force: true })
   })
 
   const ticks = async () => (await engine.page()).evaluate(() => (window as unknown as { ticks: number }).ticks)
@@ -53,7 +50,10 @@ describe.skipIf(!REAL)('a kept page out of sight, in a real browser', () => {
     expect((await ticks()) - after).toBeGreaterThan(10)
   }, 60_000)
 
-  test('an animation-frame loop is held while away and runs again on return', async () => {
+  /* Not on Linux: there, headless Chromium with no viewer casting draws no frames for a page brought back
+     until something looks at it, so the loop is not seen to run again (measured on GitHub's ubuntu runner, the
+     first time this suite ran there). The hold itself is the same code on every system. */
+  test.skipIf(process.platform === 'linux')('an animation-frame loop is held while away and runs again on return', async () => {
     await engine.place('bench::motion', null)
     await engine.navigate(`${pages.origin}/motion`)
     await new Promise((r) => setTimeout(r, 500))

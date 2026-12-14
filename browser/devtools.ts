@@ -11,11 +11,15 @@ import { NO_SIGNAL_HANDLERS } from './signals.ts'
  *
  * ## Where it opens, and why there
  *
- * The frontend is the one the DevTools endpoint serves itself, on 127.0.0.1
- * (`/devtools/inspector.html?ws=…`), not `devtoolsFrontendUrl` from `/json/list`: that one is
- * `chrome-devtools-frontend.appspot.com`, a page from the internet driving this browser.
+ * The frontend is the one bundled in Chrome itself (`devtools://devtools/bundled/inspector.html`),
+ * never `chrome-devtools-frontend.appspot.com`, a page from the internet driving this browser. Its
+ * `ws=` is one page's socket on this module's proxy, token and all
+ * (`127.0.0.1:<port>/cdp/<token>/devtools/page/<id>`, `cdp-proxy.ts`): the browser listens on no
+ * port, so there is nothing else to point it at. The frontend's socket carries the Origin
+ * `devtools://devtools`, which the proxy lets through beside the module's own and which no web page
+ * can send.
  *
- * It opens in a small Chromium app window this module starts (`--app=<frontend>`), with a
+ * It opens in a small Chromium app window this module starts, sent to the frontend once open, with a
  * throwaway profile in the temporary folder, because that is the one place it reliably works:
  *
  * - Inside the container it would be an iframe in the module's page, and in the desktop app that
@@ -28,10 +32,6 @@ import { NO_SIGNAL_HANDLERS } from './signals.ts'
  * The window is the same Chrome or Chromium the module already runs (`channel: 'chrome'` first),
  * shows the frontend and nothing else, and is closed with this module. Its profile holds nothing
  * of the person's and is removed when the window closes.
- *
- * The endpoint refuses its own frontend unless Chrome was started with
- * `--remote-allow-origins=<the endpoint's own origin>` (measured on Chrome 155: a 403 on the
- * socket). The engine passes exactly that origin and no other.
  */
 
 type Env = Record<string, string | undefined>
@@ -126,23 +126,25 @@ export function sweepDevtoolsProfiles(
   return removed
 }
 
-/** The one origin the endpoint lets drive it from a page: its own. */
-export function allowOriginsArg(port: number): string {
-  return `--remote-allow-origins=http://127.0.0.1:${port}`
+/** Whether some Chrome holds the profile at `dir` now. */
+export function profileHeld(dir: string): boolean {
+  return held(dir, isAlive)
 }
 
-const TARGET = /^[A-Za-z0-9_-]{1,128}$/
+/** One page's socket on the proxy, without its scheme: `127.0.0.1:<port>/cdp/<token>/devtools/page/<id>`. */
+const PAGE_SOCKET = /^127\.0\.0\.1:\d{1,5}\/cdp\/[A-Za-z0-9_-]{43}\/devtools\/page\/[A-Za-z0-9_-]{1,128}$/
 
-/** The DevTools frontend the endpoint serves, pointed at one target. */
-export function devtoolsFrontend(port: number, targetId: string): string {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`not a port: ${port}`)
-  if (!TARGET.test(targetId)) throw new Error('not a DevTools target id')
-  return `http://127.0.0.1:${port}/devtools/inspector.html?ws=127.0.0.1:${port}/devtools/page/${targetId}`
+const FRONTEND = 'devtools://devtools/bundled/inspector.html?ws='
+
+/** Chrome's own DevTools frontend, bundled in the browser, pointed at one page's socket on the proxy. */
+export function devtoolsFrontend(pageSocket: string): string {
+  if (!PAGE_SOCKET.test(pageSocket)) throw new Error('not a page socket on this module’s DevTools proxy')
+  return `${FRONTEND}${pageSocket}`
 }
 
-/** Whether an address is a DevTools frontend on loopback, the only thing the window is pointed at. */
+/** Whether an address is the bundled DevTools frontend on this machine's proxy, the only thing the window is pointed at. */
 export function isDevtoolsFrontend(url: string): boolean {
-  return /^http:\/\/127\.0\.0\.1:\d{1,5}\/devtools\/inspector\.html\?ws=127\.0\.0\.1:\d{1,5}\/devtools\/page\/[A-Za-z0-9_-]{1,128}$/.test(url)
+  return url.startsWith(FRONTEND) && PAGE_SOCKET.test(url.slice(FRONTEND.length))
 }
 
 export class DevtoolsWindow {
@@ -166,7 +168,9 @@ export class DevtoolsWindow {
     /* A throwaway profile in the temporary folder: never the person's, never the module's. */
     const dir = mkdtempSync(join(devtoolsTemp(this.env), DEVTOOLS_PREFIX))
     this.dir = dir
-    const common = { headless: false, viewport: null, ...NO_SIGNAL_HANDLERS, args: [`--app=${url}`, '--window-size=1100,760', '--no-first-run', '--no-default-browser-check'] }
+    /* An app window on a blank page, then sent to the frontend: `--app` takes a web address, and a
+       `devtools://` one is reached by navigating there. */
+    const common = { headless: false, viewport: null, ...NO_SIGNAL_HANDLERS, args: ['--app=about:blank', '--window-size=1100,760', '--no-first-run', '--no-default-browser-check'] }
     let context: BrowserContext | null = null
     for (const channel of ['chrome', null] as const) {
       try {
@@ -187,7 +191,9 @@ export class DevtoolsWindow {
       void released(dir).then(() => this.forgetDir(dir))
     })
     /* The window is the frontend and nothing else: closing its page closes it. */
-    context.pages()[0]?.on('close', () => void context.close().catch(() => {}))
+    const first = context.pages()[0] ?? (await context.newPage())
+    first.on('close', () => void context.close().catch(() => {}))
+    await first.goto(url).catch((error: unknown) => this.log(`browser: DevTools window could not open the frontend: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`))
   }
 
   async close(): Promise<void> {

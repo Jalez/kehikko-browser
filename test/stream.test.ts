@@ -140,7 +140,7 @@ describe('the stream on Bun’s WebSocket', () => {
     return {
       sent,
       ws: {
-        data: { held: null, drained: [] as (() => void)[] },
+        data: { kind: 'stream', held: null, drained: [] as (() => void)[] },
         readyState: 1,
         send: (data: string | Uint8Array) => {
           sent.push(data)

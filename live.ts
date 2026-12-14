@@ -27,7 +27,7 @@ export interface EndpointNews {
 /** What `/api/endpoint` answers, and what the stream sends. */
 export function endpointNews(engine: Pick<Engine, 'endpoint' | 'getStatus'>): EndpointNews {
   const at = engine.endpoint()
-  return { ok: true, endpoint: at, snippets: at ? snippets(at.http) : null, status: engine.getStatus() }
+  return { ok: true, endpoint: at, snippets: at ? snippets(at.ws) : null, status: engine.getStatus() }
 }
 
 const heard = new WeakSet<object>()

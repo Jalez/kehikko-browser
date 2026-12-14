@@ -212,8 +212,9 @@ export function tools(): Tool[] {
     {
       name: 'cdp_endpoint',
       description:
-        'The DevTools (CDP) endpoint of the Browser module’s Chromium, on 127.0.0.1, so Playwright can attach to the very browser the person is watching: '
-        + '`chromium.connectOverCDP(endpoint)` in a test, or Playwright MCP with `--cdp-endpoint`. Starts the browser if it is not running.',
+        'The DevTools (CDP) endpoint of the Browser module’s Chromium — a ws:// address on this module’s own port whose path carries a key, new each time '
+        + 'the browser starts — so Playwright can attach to the very browser the person is watching: `chromium.connectOverCDP(endpoint)` in a test, or '
+        + 'Playwright MCP with `--cdp-endpoint`. The address is the key: keep it out of files, logs and messages. Starts the browser if it is not running.',
       inputSchema: object(),
       annotations: { readOnlyHint: true },
     },
@@ -514,12 +515,12 @@ export async function call(name: string, args: Record<string, unknown>, engine: 
       await engine.ready()
       const at = engine.endpoint()
       if (!at) throw new Error('The browser is running without a DevTools endpoint.')
-      const s = snippets(at.http)
+      const s = snippets(at.ws)
       return text(
         [
-          `endpoint: ${at.http}`,
-          ...(at.ws ? [`websocket: ${at.ws}`] : []),
-          'Bound to 127.0.0.1 only. Attaching drives the same browser, profile and logins the person sees.',
+          `endpoint: ${at.ws}`,
+          'On 127.0.0.1 only, and the address is the key (a new one each time the browser starts): keep it out of files, logs and messages. '
+            + 'Attaching drives the same browser, profile and logins the person sees.',
           '',
           'Playwright test:',
           s.test,
@@ -956,8 +957,8 @@ export async function answer(
     const read = suggestFor(at.path, query.get('key'), at.tree?.tree ?? null)
     if (!read.ok) return bad(read.error)
     if (!suggestsIn(at.path)) return ok({ ok: true, nearby: [], recent: [], servers: [], off: true })
-    const cdp = engine.endpoint()?.port
-    const servers = await runningDevServers(at.path, cdp ? [cdp] : []).catch(() => [])
+    /* The browser holds no port of its own (its DevTools protocol is on a pipe), so none is left out. */
+    const servers = await runningDevServers(at.path).catch(() => [])
     return ok({ ok: true, ...read.value, servers })
   }
 

@@ -16,7 +16,7 @@ import { join } from 'node:path'
 
 import { chromium } from 'playwright-core'
 
-import { Engine } from '../browser/engine.ts'
+import { realEngine } from '../test/real-server.ts'
 import { servePages } from './pages.ts'
 
 const KEPT_S = Number(process.argv[2] ?? 300)
@@ -54,7 +54,6 @@ async function measure(marker: string, seconds: number) {
 }
 
 const pages = await servePages()
-const profile = mkdtempSync(join(tmpdir(), 'kehikko-browser-bench-'))
 /* A scratch project whose settings keep six, whatever this machine's memory pressure says today. */
 const project = mkdtempSync(join(tmpdir(), 'kehikko-browser-bench-project-'))
 mkdirSync(join(project, '.kehikot', 'browser'), { recursive: true })
@@ -62,15 +61,18 @@ writeFileSync(join(project, '.kehikot', 'browser', 'settings.json'), JSON.string
 const pressure = execFileSync('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8' }).trim()
 
 /* Nothing kept: the browser alone, with the page on screen. */
-const idleProfile = mkdtempSync(join(tmpdir(), 'kehikko-browser-bench-idle-'))
-const idleEngine = new Engine(() => 47_950, () => {}, { ...process.env, KEHIKOT_BROWSER_PROFILE: idleProfile, KEHIKOT_BROWSER_HEADLESS: '1' })
+/* Each behind a real server on a free port: the engine attaches through the DevTools proxy. */
+const idleRun = await realEngine('kehikko-browser-bench-idle-')
+const idleEngine = idleRun.engine
 await idleEngine.place('bench::/front', project)
 await idleEngine.navigate(`${pages.origin}/front`)
 await new Promise((r) => setTimeout(r, 3000))
-const idle = await measure(idleProfile, IDLE_S)
-await idleEngine.end()
+const idle = await measure(idleRun.profile, IDLE_S)
+await idleRun.stop()
 
-const engine = new Engine(() => 47_950, () => {}, { ...process.env, KEHIKOT_BROWSER_PROFILE: profile, KEHIKOT_BROWSER_HEADLESS: '1' })
+const keptRun = await realEngine('kehikko-browser-bench-')
+const engine = keptRun.engine
+const profile = keptRun.profile
 for (const path of SIX) {
   await engine.place(`bench::${path}`, project)
   await engine.navigate(`${pages.origin}${path}`)
@@ -81,7 +83,7 @@ await engine.navigate(`${pages.origin}/front`)
 await new Promise((r) => setTimeout(r, 3000))
 const kept = engine.keptCount()
 const frozen = await measure(profile, KEPT_S)
-await engine.end()
+await keptRun.stop()
 
 /* The same six, open and not frozen, as before pages were kept frozen. */
 const plainProfile = mkdtempSync(join(tmpdir(), 'kehikko-browser-bench-plain-'))
@@ -93,5 +95,5 @@ const unfrozen = await measure(plainProfile, UNFROZEN_S)
 await plain.close()
 
 pages.stop()
-for (const dir of [profile, plainProfile, idleProfile, project]) rmSync(dir, { recursive: true, force: true })
+for (const dir of [plainProfile, project]) rmSync(dir, { recursive: true, force: true })
 console.log(JSON.stringify({ memoryPressureLevel: pressure, keptReady: kept, nothingKept: { seconds: IDLE_S, ...idle }, frozen: { seconds: KEPT_S, ...frozen }, unfrozen: { seconds: UNFROZEN_S, ...unfrozen } }, null, 2))

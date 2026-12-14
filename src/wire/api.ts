@@ -12,7 +12,7 @@ import type { ConsoleEntry } from '@/wire/stream'
  * a write and turns every failure into one sentence.
  */
 export interface Endpoint {
-  endpoint: { http: string; ws: string | null; port: number } | null
+  endpoint: { ws: string } | null
   snippets: Snippets | null
 }
 
