@@ -116,14 +116,17 @@ describe('the header it declares', () => {
 })
 
 describe('the page', () => {
-  test('draws an address bar and its own menus only when nobody frames it', () => {
+  test('draws an address bar, and its own header control where no host draws the header', () => {
     const s = fakeStream()
     render(<Browser host={host({ where: 'unhosted' })} api={fakeApi()} makeStream={s.make} />)
     expect(screen.getByLabelText('Address')).toBeDefined()
-    expect(screen.getByRole('button', { name: /View/ })).toBeDefined()
+    expect(screen.getByRole('button', { name: /^Menu/ })).toBeDefined()
     cleanup()
-    render(<Browser host={host()} api={fakeApi()} makeStream={s.make} />)
-    expect(screen.queryByRole('button', { name: /View/ })).toBeNull()
+    render(<Browser host={host({ drawsHeader: false })} api={fakeApi()} makeStream={s.make} />)
+    expect(screen.getByRole('button', { name: /^Menu/ })).toBeDefined()
+    cleanup()
+    render(<Browser host={host({ drawsHeader: true })} api={fakeApi()} makeStream={s.make} />)
+    expect(screen.queryByRole('button', { name: /^Menu/ })).toBeNull()
   })
 
   test('a Go press opens the saved address', async () => {
