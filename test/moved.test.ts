@@ -59,7 +59,7 @@ describe('a project that moved', () => {
         throw new Error('ECONNREFUSED')
       }) as never,
     }
-    await expect(call('list_addresses', { project: dir })).rejects.toThrow('is not a project open in Kehikot')
+    await expect(call('list_addresses', { project: dir })).rejects.toThrow('so nothing was done')
     await expect(call('save_address', { project: dir, url: 'https://a.example.org/' })).rejects.toThrow()
     expect(existsSync(join(dir, '.kehikot'))).toBe(false)
   })

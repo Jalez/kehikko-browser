@@ -5,7 +5,7 @@ import { footerDraws, headerItemsSchema, instanceKeyOf, type HeaderItem, type Pr
 import { Cover, useKept, useServerStanding } from 'kehikot-module-protocol/client/react'
 
 import { Button } from '@/components/ui/button'
-import { HeaderMenus } from '@/components/header-menus'
+import { HeaderFallback } from 'kehikot-module-protocol/client/header-fallback'
 import { Input } from '@/components/ui/input'
 import { BLANK, labelFor, normaliseAddress } from '@/lib/address'
 import { urlForSelection, refsToAsk } from '@/lib/follow'
@@ -845,7 +845,7 @@ export function Browser({
           canSave={canSave}
           onPanel={setPanel}
         >
-          {host.where === 'unhosted' ? <HeaderMenus items={items} onPress={press} /> : null}
+          <HeaderFallback host={host} items={items} onPress={press} className="relative shrink-0" />
         </Bar>
       )}
       {said ? (
