@@ -18,3 +18,8 @@ dist
 
 # macOS Finder
 .DS_Store
+
+# The visual fixture's build and pictures (.github/workflows/visual.yml): made in CI, never committed.
+visual/out
+visual/shots
+visual/node_modules

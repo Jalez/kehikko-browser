@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { run } from 'kehikot-module-protocol/run'
 
-import { ENGINE, serving, stopEngine } from './browser/index.ts'
+import { ENGINE, PANES, serving, stopEngine } from './browser/index.ts'
 import { streamSockets } from './browser/stream.ts'
 import { BUILD, MANIFEST, TICKET, answer, ours, servingAt, stream as events } from './doors.ts'
 import { ID, PREFERRED_PORT } from './manifest.ts'
@@ -23,7 +23,7 @@ import { ID, PREFERRED_PORT } from './manifest.ts'
  * with a 503 saying which commit each is, and the command to run.
  */
 
-const stream = streamSockets(ENGINE, TICKET, (line) => console.log(line))
+const stream = streamSockets(ENGINE, TICKET, (line) => console.log(line), PANES)
 
 const running = await run({
   id: ID,

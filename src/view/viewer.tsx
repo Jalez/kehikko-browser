@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { buttonName, fitFrame, modifierBits, toViewport, viewportFor, type Rect } from '@/lib/input'
-import type { Frame, Stream } from '@/wire/stream'
+import type { Frame, Sink } from '@/wire/stream'
 
 /**
  * The browser's screen: screencast frames drawn on a canvas, and the person's
@@ -16,11 +16,14 @@ export function Viewer({
   stream,
   frames,
   onCopied,
+  label = "The browser's page. Click to give it the keyboard.",
 }: {
-  stream: Stream
+  stream: Sink
   /** Where the parent's stream handler hands each frame. */
   frames: { current: ((frame: Frame) => void) | null }
   onCopied: { current: ((text: string) => void) | null }
+  /** What a person and a screen reader are told this screen is (a pane says which). */
+  label?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -187,7 +190,7 @@ export function Viewer({
       ref={box}
       tabIndex={0}
       data-testid="viewer"
-      aria-label="The browser's page. Click to give it the keyboard."
+      aria-label={label}
       className="relative min-h-0 flex-1 overflow-hidden bg-white outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       onPointerDown={(event) => {
         box.current?.focus()
