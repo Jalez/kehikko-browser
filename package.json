@@ -1,6 +1,6 @@
 {
   "name": "kehikko-browser",
-  "version": "0.11.17",
+  "version": "0.11.18",
   "private": true,
   "type": "module",
   "description": "Browser, a module a kehikko host frames. An app: its own store, its own page, its own port.",
@@ -45,7 +45,8 @@
     "bundle": {
       "external": [
         "playwright-core"
-      ]
+      ],
+      "runs": "process"
     }
   }
 }
