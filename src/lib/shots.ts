@@ -33,7 +33,7 @@ export interface Viewport {
 }
 
 /** The sizes a screen is captured at when nobody says: a laptop and a phone. */
-export const DEFAULT_VIEWPORTS: readonly Viewport[] = [
+const DEFAULT_VIEWPORTS: readonly Viewport[] = [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
 ]
