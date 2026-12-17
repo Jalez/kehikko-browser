@@ -1,0 +1,153 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, get, type Server } from 'node:http'
+import { createServer as netServer, type AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { chromium, type Browser, type Page } from 'playwright-core'
+
+import { findExecutable } from '../../browser/chrome.ts'
+
+/**
+ * One scenario's world: the real module as a host starts it (`vite`, the page `run.sh` serves from a checkout),
+ * with its own Chrome, a scratch profile and a launch secret of its own; a site on loopback for it to show, which
+ * counts how often each page of it was loaded; and the module's page in a browser of its own, as the person has it.
+ * Nothing of the running app reaches it: every `KEHIKOT_*` variable is the world's.
+ */
+
+const ROOT = join(import.meta.dir, '../..')
+const SECRET = 'behaviour-secret-0123456789abcdef0123456789abcdef'
+const READY_MS = 30_000
+
+export interface World {
+  /** The module's page, as the person sees it. */
+  page: Page
+  /** The address of a page of the site. */
+  site(path: string): string
+  /** How many times a page of the site was loaded. */
+  loads(path: string): number
+  /** Whatever the scenario keeps between its steps. */
+  kept: Map<string, unknown>
+  /** What went wrong behind the scenario: errors in the module's page. */
+  problems(): string[]
+  end(): Promise<void>
+}
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const probe = netServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo
+      probe.close(() => resolve(port))
+    })
+  })
+
+const answers = (url: string) =>
+  new Promise<boolean>((resolve) => {
+    get(url, (response) => {
+      response.resume()
+      resolve((response.statusCode ?? 0) < 500)
+    }).on('error', () => resolve(false))
+  })
+
+async function until(what: string, ok: () => boolean | Promise<boolean>, ms: number): Promise<void> {
+  const by = Date.now() + ms
+  while (Date.now() < by) {
+    if (await ok()) return
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`${what}, not within ${ms / 1000} s`)
+}
+export { until }
+
+function startSite(): Promise<{ server: Server; port: number; loads: Map<string, number> }> {
+  const loads = new Map<string, number>()
+  const server = createServer((request, response) => {
+    const path = (request.url ?? '/').split('?')[0]!
+    if (path === '/favicon.ico') return void response.writeHead(404).end()
+    loads.set(path, (loads.get(path) ?? 0) + 1)
+    response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
+    response.end(`<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads })))
+}
+
+function startModule(port: number, scratch: string): ChildProcess {
+  const env: Record<string, string> = {}
+  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && !name.startsWith('KEHIKOT_') && !name.startsWith('KEHIKKO_')) env[name] = value
+  Object.assign(env, {
+    PORT: String(port),
+    KEHIKOT_LAUNCH_SECRET: SECRET,
+    KEHIKOT_BROWSER_PROFILE: join(scratch, 'profile'),
+    KEHIKOT_BROWSER_CACHE: join(scratch, 'cache'),
+    KEHIKOT_BROWSER_HEADLESS: '1',
+    KEHIKOT_MODULES_DIR: join(scratch, 'modules'),
+    KEHIKOT_FRAME_DB: join(scratch, 'frame.sqlite'),
+    KEHIKOT_LOGS_DIR: join(scratch, 'logs'),
+  })
+  return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+export async function startWorld(): Promise<World> {
+  const scratch = mkdtempSync(join(tmpdir(), 'kehikko-browser-behaviour-'))
+  const site = await startSite()
+  const port = await freePort()
+  const module = startModule(port, scratch)
+  const said: string[] = []
+  module.stdout?.on('data', (chunk) => said.push(String(chunk)))
+  module.stderr?.on('data', (chunk) => said.push(String(chunk)))
+  const origin = `http://127.0.0.1:${port}`
+  let browser: Browser | null = null
+  const problems: string[] = []
+
+  const end = async () => {
+    await browser?.close().catch(() => {})
+    if (module.exitCode === null) {
+      const exited = new Promise((resolve) => module.once('exit', resolve))
+      module.kill('SIGTERM')
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))])
+      if (module.exitCode === null) module.kill('SIGKILL')
+    }
+    site.server.closeAllConnections()
+    await new Promise((resolve) => site.server.close(resolve))
+    rmSync(scratch, { recursive: true, force: true })
+  }
+
+  try {
+    await until('the module answers', () => answers(`${origin}/healthz`), READY_MS).catch((error) => {
+      throw new Error(`${error.message}\n${said.join('').slice(-2000)}`)
+    })
+    const executable = findExecutable()
+    if (!executable) throw new Error('No Chrome or Chromium on this machine: `bunx playwright-core install chromium`.')
+    browser = await chromium.launch({ executablePath: executable.path, headless: true })
+    /* The page as the host's frame gets it: opened with the launch, so its ticket is printed into it. */
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, extraHTTPHeaders: { authorization: `Bearer ${SECRET}` } })
+    page.on('pageerror', (error) => problems.push(`the module's page: ${error.message}`))
+    /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
+    if (process.env.BEHAVIOUR_DEBUG === '1')
+      page.on('websocket', (socket) => {
+        const line = (way: string) => (frame: { payload: string | Buffer }) => typeof frame.payload === 'string' && !frame.payload.includes('"t":"mouse"') && console.log(way, frame.payload.slice(0, 200))
+        socket.on('framesent', line('page >'))
+        socket.on('framereceived', line('page <'))
+      })
+    await page.goto(`${origin}/app`, { waitUntil: 'networkidle' })
+    await page.getByTestId('viewer').waitFor({ timeout: READY_MS })
+    /* Vite may reload the page once while it optimises its dependencies: settled when it stops. */
+    await page.waitForLoadState('networkidle')
+    /* What a reload of the module's own page would lose. */
+    await page.evaluate(() => ((window as unknown as { behaviourMark: number }).behaviourMark = 1))
+    return {
+      page,
+      site: (path) => `http://127.0.0.1:${site.port}${path}`,
+      loads: (path) => site.loads.get(path) ?? 0,
+      kept: new Map(),
+      problems: () => problems.splice(0),
+      end,
+    }
+  } catch (error) {
+    await end()
+    throw error
+  }
+}

@@ -3,6 +3,7 @@ name: real browser
 # The tests that start a real Chromium (`*.real.test.ts`, gated on KEHIKOT_BROWSER_REAL=1): the DevTools
 # protocol on a pipe and only through the module's proxy, and kept pages frozen out of sight. The default
 # suite (ci.yml) never launches a browser; this runs them on GitHub's runners, never on a person's machine.
+# And the behaviour scenarios (`bun run behaviour`), which start the real module with a scratch profile.
 
 on:
   pull_request:
@@ -60,3 +61,7 @@ jobs:
           set -o pipefail
           bun test test/cdp.real.test.ts test/frozen.real.test.ts 2>&1 | tee real.log
           if grep -q '(skip) the DevTools protocol of a real browser' real.log; then echo "::error::The real-browser tests were skipped; KEHIKOT_BROWSER_REAL did not reach them."; exit 1; fi
+
+      # The behaviour scenarios (`behaviour/features/*.feature`), end to end against the real module and its Chrome.
+      - name: The behaviour scenarios
+        run: bun run behaviour

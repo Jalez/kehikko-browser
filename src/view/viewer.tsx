@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-import { buttonName, fitFrame, modifierBits, toViewport, viewportFor, type Rect } from '@/lib/input'
+import { buttonName, fitFrame, modifierBits, reloadChord, toViewport, viewportFor, type Rect } from '@/lib/input'
 import type { Frame, Sink } from '@/wire/stream'
 
 /**
@@ -213,6 +213,8 @@ export function Viewer({
       }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
+        /* Reload is the module's to answer (`Browser`), not the page's. */
+        if (reloadChord(event)) return
         const chord = event.metaKey || event.ctrlKey
         /* Paste arrives as a paste event (above); copy is answered with the page's selection. */
         if (chord && event.code === 'KeyV') return
@@ -221,6 +223,7 @@ export function Viewer({
         stream.send({ t: 'key', type: 'down', key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifierBits(event), repeat: event.repeat })
       }}
       onKeyUp={(event) => {
+        if (reloadChord(event)) return
         if ((event.metaKey || event.ctrlKey) && event.code === 'KeyV') return
         event.preventDefault()
         stream.send({ t: 'key', type: 'up', key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifierBits(event) })

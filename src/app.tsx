@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { BLANK, labelFor, normaliseAddress } from '@/lib/address'
 import { urlForSelection, refsToAsk } from '@/lib/follow'
 import { addressToOpen, handedSaid, type Handed } from '@/lib/handed'
+import { reloadChord } from '@/lib/input'
 import { FOOT, footerItems } from '@/lib/footer'
 import { LOADING_AT_MOST, LOADING_GRACE_MS, SHOW_ANYWAY, covering, failedPage, troubleOf, type Trouble } from '@/lib/loading'
 import { addressShown, alreadyOpening, alreadyShown, committed, failureFor, hostLoadingWords, painted, pickedOpening, startOpening, type Opening } from '@/lib/opening'
@@ -762,6 +763,19 @@ export function Browser({
     [asIs, follow, go, openDevtools, saveHere, saved, setFollow, setOpening, stream],
   )
   if (pressRef) pressRef.current = press
+
+  /* The browser's own Reload keys, wherever focus is in this module: the page shown is loaded again, as the
+     footer's Reload does, and this module's own page is not. */
+  const reloadable = page.url !== BLANK
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!reloadChord(event)) return
+      event.preventDefault()
+      if (reloadable && !event.repeat) stream.send({ t: 'reload' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [reloadable, stream])
 
   const canSave = Boolean(projectPath) && /^https?:/.test(page.url)
   /* The footer the host draws, when it draws one (2.38.0); otherwise the page's own top bar. With a
