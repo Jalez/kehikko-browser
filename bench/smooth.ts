@@ -30,6 +30,9 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { findExecutable } from '../browser/chrome.ts'
 import { startWorld, until, type World } from '../behaviour/harness/module.ts'
 
+/* The module says when it heard, loaded, cast and told each step (`trace` in browser/engine.ts). */
+process.env.KEHIKOT_BROWSER_TRACE = '1'
+
 const VIEW = { width: 1000, height: 700 }
 const ROUNDS = 15
 
@@ -343,6 +346,24 @@ async function measureModule(scale: number) {
     const firstPaint = firstGreen.t - enterAt
     const frame = { width: firstGreen.w, height: firstGreen.h }
     const uncovered = await lifted(w, enterAt)
+    /* The same first paint, step by step on the wall clock: Enter, the module hears it, the page loads, its first frame, the page's state, drawn. */
+    const origin = (await w.page.evaluate(() => performance.timeOrigin)) as number
+    const trace = w
+      .said()
+      .split('\n')
+      .map((line) => /trace (\d+) (\S+)(?: (.*))?/.exec(line))
+      .filter((m): m is RegExpExecArray => Boolean(m))
+      .map((m) => ({ at: Number(m[1]) - (origin + enterAt), what: m[2]!, detail: m[3] ?? '' }))
+      .filter((one) => one.at >= -50)
+    const step = (what: string, detail?: string) => trace.find((one) => one.what === what && (!detail || one.detail.includes(detail)))?.at ?? NaN
+    const timeline = {
+      heard: step('go', '/react'),
+      loaded: step('domcontentloaded'),
+      firstFrame: step('frame'),
+      state: step('state', '/react'),
+      drawn: firstPaint,
+      lifted: uncovered.after,
+    }
 
     if (uncovered.needed !== 'nothing') await uncover(w)
 
@@ -403,6 +424,7 @@ async function measureModule(scale: number) {
     return {
       firstPaint,
       uncovered,
+      timeline,
       frame,
       click,
       key,
@@ -580,6 +602,7 @@ for (const scale of scales) {
     '|---|---|---|',
     `| First paint | ${ms(module.firstPaint)} | ${ms(chrome.firstPaint)} |`,
     `| "Opening…" cover lifted after | ${ms(module.uncovered.after)}${module.uncovered.needed === 'nothing' ? '' : ` (needed ${module.uncovered.needed})`} | — |`,
+    `| First paint, step by step from Enter | heard ${ms(module.timeline.heard)}, loaded ${ms(module.timeline.loaded)}, first frame ${ms(module.timeline.firstFrame)}, state ${ms(module.timeline.state)}, drawn ${ms(module.timeline.drawn)}, uncovered ${ms(module.timeline.lifted)} | — |`,
     `| Click to paint, median / p95 | ${ms(median(module.click))} / ${ms(p95(module.click))} | ${ms(median(chrome.click))} / ${ms(p95(chrome.click))} |`,
     `| Key to paint, median / p95 | ${ms(median(module.key))} / ${ms(p95(module.key))} | ${ms(median(chrome.key))} / ${ms(p95(chrome.key))} |`,
     `| Wheel to paint, median / p95 | ${ms(median(module.wheel))} / ${ms(p95(module.wheel))} | ${ms(median(chrome.wheel))} / ${ms(p95(chrome.wheel))} |`,

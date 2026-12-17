@@ -31,6 +31,8 @@ export interface World {
   asked: string[]
   /** Whatever the scenario keeps between its steps. */
   kept: Map<string, unknown>
+  /** What the module has written to its output so far. */
+  said(): string
   /** The module's own process: the server, and the Chrome it starts under it. */
   pid: number
   /** What went wrong behind the scenario: errors in the module's page. */
@@ -103,6 +105,7 @@ function startModule(port: number, scratch: string): ChildProcess {
     KEHIKOT_MODULES_DIR: join(scratch, 'modules'),
     KEHIKOT_FRAME_DB: join(scratch, 'frame.sqlite'),
     KEHIKOT_LOGS_DIR: join(scratch, 'logs'),
+    ...(process.env.KEHIKOT_BROWSER_TRACE === '1' ? { KEHIKOT_BROWSER_TRACE: '1' } : {}),
   })
   return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
@@ -168,6 +171,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       asked: site.asked,
       kept: new Map(),
       pid: module.pid ?? 0,
+      said: () => said.join(''),
       problems: () => problems.splice(0),
       end,
     }

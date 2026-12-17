@@ -275,6 +275,13 @@ export class Engine {
     private readonly env: Env = process.env,
   ) {
     this.cdp = new CdpProxy(modulePort, log)
+    this.tracing = env.KEHIKOT_BROWSER_TRACE === '1'
+  }
+
+  /** `KEHIKOT_BROWSER_TRACE=1`: when each step of showing a page happened, wall clock in ms, for `bench/smooth.ts`. */
+  private readonly tracing: boolean
+  private trace(what: string): void {
+    if (this.tracing) this.log(`trace ${Date.now()} ${what}`)
   }
 
   /* ------------------------------------------------------------------ *
@@ -565,6 +572,7 @@ export class Engine {
     session.on('Page.screencastFrame', (event: { data: string; sessionId: number; metadata: { deviceWidth?: number; deviceHeight?: number } }) => {
       void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
       if (session !== this.session) return
+      this.trace(`frame ${event.data.length}`)
       const frame: Frame = {
         data: event.data,
         width: Math.round(event.metadata.deviceWidth ?? this.size.width),
@@ -620,6 +628,7 @@ export class Engine {
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null
       void this.readState().then((state) => {
+        this.trace(`state ${state.url}`)
         this.lastState = state
         for (const one of this.listeners) one.page?.(state)
       })
@@ -971,9 +980,11 @@ export class Engine {
   async navigate(typed: string): Promise<PageState> {
     const address = normaliseAddress(typed)
     if (!address.ok) throw new Error(address.why)
+    this.trace(`go ${address.url}`)
     const page = await this.page()
     try {
       await page.goto(address.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+      this.trace('domcontentloaded')
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n')[0]! : String(error)
       if (!/interrupted by another navigation|net::ERR_ABORTED/.test(message)) throw new Error(`Could not open ${address.url}: ${message}`)
@@ -1005,6 +1016,7 @@ export class Engine {
 
   private async settled(): Promise<PageState> {
     const state = await this.readState()
+    this.trace(`state ${state.url}`)
     this.lastState = state
     for (const one of this.listeners) one.page?.(state)
     return state
