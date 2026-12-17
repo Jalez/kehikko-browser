@@ -239,6 +239,10 @@ async function openIn(w: World, path: string): Promise<number> {
   await field.press('Enter')
   await until(`${path} is loaded`, () => w.loads(path) > before, 20_000)
   await until('Browser shows it', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
+  if (path !== '/react') {
+    await sleep(500)
+    await uncover(w)
+  }
   const inputs = (await w.page.evaluate(() => (window as never as { __m: { inputs: { t: number; k: string }[] } }).__m.inputs)) as { t: number; k: string }[]
   return inputs.filter((one) => one.k === 'keydown').at(-1)?.t ?? NaN
 }
@@ -251,6 +255,39 @@ async function viewerBox(w: World) {
   const box = await w.page.getByTestId('viewer').boundingBox()
   if (!box) throw new Error('no viewer')
   return box
+}
+
+/**
+ * When the "Opening…" cover over a page that is drawn goes, from Enter: by itself, or only once the pointer moves over
+ * the page (which makes it paint again). NaN for never.
+ */
+async function lifted(w: World, from: number): Promise<{ after: number; needed: 'nothing' | 'a pointer move' | 'never' }> {
+  const cover = w.page.getByTestId('trouble')
+  const gone = async (ms: number) => {
+    try {
+      await cover.waitFor({ state: 'detached', timeout: ms })
+      return true
+    } catch {
+      return false
+    }
+  }
+  const now = () => w.page.evaluate(() => performance.now()) as Promise<number>
+  if (await gone(5_000)) return { after: (await now()) - from, needed: 'nothing' }
+  const box = await viewerBox(w)
+  await w.page.mouse.move(box.x + box.width / 3, box.y + box.height / 3)
+  await w.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
+  if (await gone(5_000)) return { after: (await now()) - from, needed: 'a pointer move' }
+  return { after: NaN, needed: 'never' }
+}
+
+/** Every page opened from here on: its cover, if it stays, is moved off by a pointer move, as a person would. */
+async function uncover(w: World): Promise<void> {
+  const cover = w.page.getByTestId('trouble')
+  if (!(await cover.count())) return
+  const box = await viewerBox(w)
+  await w.page.mouse.move(box.x + box.width / 3, box.y + box.height / 3)
+  await w.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
+  await cover.waitFor({ state: 'detached', timeout: 10_000 })
 }
 
 /** Input to the first frame drawn after it that shows its effect, for each round. */
@@ -296,11 +333,18 @@ async function measureModule(scale: number) {
     const startDraws = (await draws(w)).length
     const enterAt = await openIn(w, '/react')
     await until('the page is drawn', async () => (await draws(w)).slice(startDraws).some((one) => near(one.rgb, [0, 192, 0])), 10_000).catch(async (error) => {
-      throw new Error(`${error.message}; colours drawn: ${JSON.stringify((await draws(w)).slice(startDraws).map((one) => one.rgb).slice(-8))}`)
+      const said = await w.page.evaluate(() => {
+        const m = (window as never as { __m: { frames: number; bytes: number } }).__m
+        return { frames: m.frames, bytes: m.bytes, text: document.body.innerText.slice(0, 400) }
+      })
+      throw new Error(`${error.message}; colours drawn: ${JSON.stringify((await draws(w)).slice(startDraws).map((one) => one.rgb).slice(-8))}; frames on the socket: ${said.frames} (${said.bytes} bytes); the page says: ${JSON.stringify(said.text)}`)
     })
     const firstGreen = (await draws(w)).slice(startDraws).find((one) => near(one.rgb, [0, 192, 0]))!
     const firstPaint = firstGreen.t - enterAt
     const frame = { width: firstGreen.w, height: firstGreen.h }
+    const uncovered = await lifted(w, enterAt)
+
+    if (uncovered.needed !== 'nothing') await uncover(w)
 
     /* Click and key: the colour under the probe changes. */
     const click = await latencies(w, 'pointerdown', () => w.page.mouse.click(box.x + centre.x, box.y + centre.y), differs)
@@ -358,6 +402,7 @@ async function measureModule(scale: number) {
 
     return {
       firstPaint,
+      uncovered,
       frame,
       click,
       key,
@@ -534,6 +579,7 @@ for (const scale of scales) {
     '| | Browser | Chrome itself |',
     '|---|---|---|',
     `| First paint | ${ms(module.firstPaint)} | ${ms(chrome.firstPaint)} |`,
+    `| "Opening…" cover lifted after | ${ms(module.uncovered.after)}${module.uncovered.needed === 'nothing' ? '' : ` (needed ${module.uncovered.needed})`} | — |`,
     `| Click to paint, median / p95 | ${ms(median(module.click))} / ${ms(p95(module.click))} | ${ms(median(chrome.click))} / ${ms(p95(chrome.click))} |`,
     `| Key to paint, median / p95 | ${ms(median(module.key))} / ${ms(p95(module.key))} | ${ms(median(chrome.key))} / ${ms(p95(chrome.key))} |`,
     `| Wheel to paint, median / p95 | ${ms(median(module.wheel))} / ${ms(p95(module.wheel))} | ${ms(median(chrome.wheel))} / ${ms(p95(chrome.wheel))} |`,
