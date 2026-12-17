@@ -36,7 +36,7 @@ const ROUNDS = 15
 /* ---------------- The pages. ---------------- */
 
 const REACT = `<!doctype html><title>react</title>
-<style>html,body{margin:0;height:100%}body{background:#00c000}</style>
+<style>html,body{margin:0;height:100%}body{background:#00c000;color:#fff;font:20px system-ui}</style><p>Ready.</p>
 <script>
 let i = 0
 const colours = ['#c00000', '#0000c0']
@@ -67,7 +67,13 @@ for (let y = 0; y < 220; y++) for (let x = 0; x < 600; x += 2) {
 for (let k = 0; k < 40; k++) { c.strokeStyle = k % 2 ? '#000' : '#fff'; c.beginPath(); c.moveTo(300 + k * 7, 0); c.lineTo(300 + k * 7, 220); c.stroke() }
 </script>`
 
-const PAGES = { '/react': REACT, '/long': LONG, '/quality': QUALITY }
+/* Each page says what size it believes it has, to the site, on load and on every resize. */
+const SAYS_SIZE = `<script>(() => { const say = () => new Image().src = '/size?w=' + innerWidth + '&h=' + innerHeight + '&dpr=' + devicePixelRatio + '&at=' + encodeURIComponent(location.pathname); addEventListener('load', say); addEventListener('resize', say) })()</script>`
+
+/* A page that scrolls itself 6 px a frame for three seconds after a click: frames the pipeline can carry, whatever the input. */
+const AUTO = `${LONG}<script>addEventListener('pointerdown', () => { const end = performance.now() + 3000; (function step() { scrollBy(0, 6); if (performance.now() < end) requestAnimationFrame(step) })() })</script>`
+
+const PAGES: Record<string, string> = Object.fromEntries(Object.entries({ '/react': REACT, '/long': LONG, '/quality': QUALITY, '/auto': AUTO }).map(([path, html]) => [path, html + SAYS_SIZE]))
 
 /* ---------------- What the module's page notes. ---------------- */
 
@@ -289,7 +295,9 @@ async function measureModule(scale: number) {
     await probe(w, centre)
     const startDraws = (await draws(w)).length
     const enterAt = await openIn(w, '/react')
-    await until('the page is drawn', async () => (await draws(w)).slice(startDraws).some((one) => near(one.rgb, [0, 192, 0])), 10_000)
+    await until('the page is drawn', async () => (await draws(w)).slice(startDraws).some((one) => near(one.rgb, [0, 192, 0])), 10_000).catch(async (error) => {
+      throw new Error(`${error.message}; colours drawn: ${JSON.stringify((await draws(w)).slice(startDraws).map((one) => one.rgb).slice(-8))}`)
+    })
     const firstGreen = (await draws(w)).slice(startDraws).find((one) => near(one.rgb, [0, 192, 0]))!
     const firstPaint = firstGreen.t - enterAt
     const frame = { width: firstGreen.w, height: firstGreen.h }
@@ -329,6 +337,16 @@ async function measureModule(scale: number) {
     const memory = tree(w.pid).rss
     const viewerMemory = others(tree(w.pid).pids).rss
 
+    /* The page scrolling itself at 60 frames a second: what the pipeline carries. */
+    await openIn(w, '/auto')
+    await sleep(800)
+    const autoBefore = (await draws(w)).length
+    await w.page.mouse.click(box.x + centre.x, box.y + centre.y)
+    await sleep(3_300)
+    const auto = (await draws(w)).slice(autoBefore)
+    const autoGaps = auto.slice(1).map((one, i) => one.t - auto[i]!.t)
+    const autoSpan = auto.length > 1 ? (auto.at(-1)!.t - auto[0]!.t) / 1000 : NaN
+
     /* Sharpness: the canvas as drawn, and the frame's size against the canvas's own pixels. */
     await openIn(w, '/quality')
     await sleep(2_000)
@@ -348,6 +366,8 @@ async function measureModule(scale: number) {
       cpu: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
       memory: { module: memory, viewer: viewerMemory },
       picture: { ...picture, frameWidth: last.w, frameHeight: last.h },
+      auto: { fps: auto.length / Math.max(autoSpan, 0.001), worstGap: Math.max(...autoGaps), p95Gap: p95(autoGaps) },
+      pageSaid: w.asked.filter((one) => one.startsWith('/size')),
       stream: { bytesPerSecond: (sent1.bytes - sent0.bytes) / seconds, framesPerSecond: (sent1.frames - sent0.frames) / seconds, bytesPerFrame: (sent1.bytes - sent0.bytes) / Math.max(1, sent1.frames - sent0.frames) },
     }
   } finally {
@@ -360,13 +380,13 @@ async function measureModule(scale: number) {
 async function measureChrome(scale: number, site: (path: string) => string) {
   const executable = findExecutable()
   if (!executable) throw new Error('no Chrome')
-  const browser: Browser = await chromium.launch({ executablePath: executable.path, headless: true })
+  const browser: Browser = await chromium.launch({ executablePath: executable.path, headless: true, args: ['--force-color-profile=srgb'] })
   try {
     const page: Page = await browser.newPage({ viewport: VIEW, deviceScaleFactor: scale })
     await page.addInitScript(REF_INIT)
     await page.goto(site('/react'))
     await sleep(500)
-    const firstPaint = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)
+    const firstPaint = await page.evaluate(() => (performance.getEntriesByName('first-contentful-paint')[0] ?? performance.getEntriesByName('first-paint')[0])?.startTime ?? NaN)
     for (let i = 0; i < ROUNDS; i++) {
       await page.mouse.click(VIEW.width / 2, VIEW.height / 2)
       await sleep(350)
@@ -397,6 +417,14 @@ async function measureChrome(scale: number, site: (path: string) => string) {
     const frames = ((await page.evaluate(() => (window as never as { __r: { frames: number[] } }).__r.frames.slice())) as number[]).slice(framesBefore)
     const gaps = frames.slice(1).map((one, i) => one - frames[i]!)
     const memory = others([]).rss
+    await page.goto(site('/auto'))
+    await sleep(800)
+    const autoBefore = (await page.evaluate(() => (window as never as { __r: { frames: number[] } }).__r.frames.length)) as number
+    await page.mouse.click(VIEW.width / 2, VIEW.height / 2)
+    await sleep(3_300)
+    const autoFrames = ((await page.evaluate(() => (window as never as { __r: { frames: number[] } }).__r.frames.slice())) as number[]).slice(autoBefore)
+    const autoGaps = autoFrames.slice(1).map((one, i) => one - autoFrames[i]!)
+    const auto = { fps: autoFrames.length / Math.max((autoFrames.at(-1)! - autoFrames[0]!) / 1000, 0.001), worstGap: Math.max(...autoGaps), p95Gap: p95(autoGaps) }
     await page.goto(site('/quality'))
     await sleep(1_500)
     const png = `data:image/png;base64,${(await page.screenshot({ type: 'png' })).toString('base64')}`
@@ -408,6 +436,7 @@ async function measureChrome(scale: number, site: (path: string) => string) {
       scroll: { fps: frames.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
       cpu: cpu1 - cpu0 > 0 ? (cpu1 - cpu0) / seconds : 0,
       memory,
+      auto,
       png,
     }
   } finally {
@@ -508,12 +537,14 @@ for (const scale of scales) {
     `| Click to paint, median / p95 | ${ms(median(module.click))} / ${ms(p95(module.click))} | ${ms(median(chrome.click))} / ${ms(p95(chrome.click))} |`,
     `| Key to paint, median / p95 | ${ms(median(module.key))} / ${ms(p95(module.key))} | ${ms(median(chrome.key))} / ${ms(p95(chrome.key))} |`,
     `| Wheel to paint, median / p95 | ${ms(median(module.wheel))} / ${ms(p95(module.wheel))} | ${ms(median(chrome.wheel))} / ${ms(p95(chrome.wheel))} |`,
+    `| Frames per second, page scrolling itself at 60 | ${module.auto.fps.toFixed(1)} (longest gap ${ms(module.auto.worstGap)}) | ${chrome.auto.fps.toFixed(1)} (longest gap ${ms(chrome.auto.worstGap)}) |`,
     `| Frames per second while scrolling | ${module.scroll.fps.toFixed(1)} | ${chrome.scroll.fps.toFixed(1)} |`,
     `| Longest gap / p95 gap while scrolling | ${ms(module.scroll.worstGap)} / ${ms(module.scroll.p95Gap)} | ${ms(chrome.scroll.worstGap)} / ${ms(chrome.scroll.p95Gap)} |`,
     `| Processor while scrolling (cores) | module ${module.cpu.module.toFixed(2)} + its page ${module.cpu.viewer.toFixed(2)} | ${chrome.cpu.toFixed(2)} |`,
     `| Socket while scrolling | ${(module.stream.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s, ${module.stream.framesPerSecond.toFixed(1)} frames/s, ${Math.round(module.stream.bytesPerFrame / 1024)} KB a frame | — |`,
     `| Memory | module ${mb(module.memory.module)} + its page ${mb(module.memory.viewer)} | ${mb(chrome.memory)} |`,
     `| Frame size / canvas pixels | ${module.picture.frameWidth}×${module.picture.frameHeight} / ${module.picture.width}×${module.picture.height} | — |`,
+    `| Size the shown page says it has | ${[...new Set(module.pageSaid.map((one) => decodeURIComponent(one)))].slice(-3).join(', ')} | ${VIEW.width}×${VIEW.height} at ${scale} |`,
     `| Sharpness: PSNR against Chrome | ${sharp.psnr.toFixed(1)} dB | — |`,
     `| Edge energy (more is sharper) | ${sharp.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
     '',

@@ -27,6 +27,8 @@ export interface World {
   site(path: string): string
   /** How many times a page of the site was loaded. */
   loads(path: string): number
+  /** Every address the site was asked for, query included, in order. */
+  asked: string[]
   /** Whatever the scenario keeps between its steps. */
   kept: Map<string, unknown>
   /** The module's own process: the server, and the Chrome it starts under it. */
@@ -75,16 +77,18 @@ export interface WorldOptions {
   init?: string
 }
 
-function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number> }> {
+function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number>; asked: string[] }> {
   const loads = new Map<string, number>()
+  const asked: string[] = []
   const server = createServer((request, response) => {
+    asked.push(request.url ?? '/')
     const path = (request.url ?? '/').split('?')[0]!
     if (path === '/favicon.ico') return void response.writeHead(404).end()
     loads.set(path, (loads.get(path) ?? 0) + 1)
     response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
     response.end(pages[path] ?? `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
   })
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads })))
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads, asked })))
 }
 
 function startModule(port: number, scratch: string): ChildProcess {
@@ -134,7 +138,8 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
     })
     const executable = findExecutable()
     if (!executable) throw new Error('No Chrome or Chromium on this machine: `bunx playwright-core install chromium`.')
-    browser = await chromium.launch({ executablePath: executable.path, headless: true })
+    /* sRGB, as the module's own Chrome renders: colours read off the canvas are the page's on every system. */
+    browser = await chromium.launch({ executablePath: executable.path, headless: true, args: ['--force-color-profile=srgb'] })
     /* The page as the host's frame gets it: opened with the launch, so its ticket is printed into it. */
     const page = await browser.newPage({
       viewport: options.viewport ?? { width: 1000, height: 700 },
@@ -160,6 +165,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       page,
       site: (path) => `http://127.0.0.1:${site.port}${path}`,
       loads: (path) => site.loads.get(path) ?? 0,
+      asked: site.asked,
       kept: new Map(),
       pid: module.pid ?? 0,
       problems: () => problems.splice(0),
