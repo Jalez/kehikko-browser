@@ -1,0 +1,57 @@
+name: smoothness
+
+# How smooth and sharp Browser is against Chrome showing the same pages itself (`bench/smooth.ts`): first
+# paint, input to paint, frames while scrolling, processor, memory, socket bytes and sharpness, at device
+# pixel ratios 1 and 2. On GitHub's runners, never on a person's machine. The table is the run's summary.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoothness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - name: Fetch GitHub dependencies over https
+        run: |
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Playwright's Chromium
+        run: bunx playwright-core install chromium
+
+      - name: Let Chromium's sandbox run
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Measure
+        run: bun bench/smooth.ts --json smooth-${{ matrix.os }}.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smooth-${{ matrix.os }}
+          path: smooth-${{ matrix.os }}.json

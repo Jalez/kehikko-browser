@@ -29,6 +29,8 @@ export interface World {
   loads(path: string): number
   /** Whatever the scenario keeps between its steps. */
   kept: Map<string, unknown>
+  /** The module's own process: the server, and the Chrome it starts under it. */
+  pid: number
   /** What went wrong behind the scenario: errors in the module's page. */
   problems(): string[]
   end(): Promise<void>
@@ -62,14 +64,25 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms: num
 }
 export { until }
 
-function startSite(): Promise<{ server: Server; port: number; loads: Map<string, number> }> {
+export interface WorldOptions {
+  /** The module page's device pixel ratio: 2 is a Retina screen. */
+  scale?: number
+  /** The module page's size in CSS pixels. */
+  viewport?: { width: number; height: number }
+  /** Pages of the site by path, served as written; any other path is a small page of its own. */
+  pages?: Record<string, string>
+  /** A script run in the module's page before its own. */
+  init?: string
+}
+
+function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number> }> {
   const loads = new Map<string, number>()
   const server = createServer((request, response) => {
     const path = (request.url ?? '/').split('?')[0]!
     if (path === '/favicon.ico') return void response.writeHead(404).end()
     loads.set(path, (loads.get(path) ?? 0) + 1)
     response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
-    response.end(`<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
+    response.end(pages[path] ?? `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads })))
 }
@@ -90,9 +103,9 @@ function startModule(port: number, scratch: string): ChildProcess {
   return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
-export async function startWorld(): Promise<World> {
+export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const scratch = mkdtempSync(join(tmpdir(), 'kehikko-browser-behaviour-'))
-  const site = await startSite()
+  const site = await startSite(options.pages ?? {})
   const port = await freePort()
   const module = startModule(port, scratch)
   const said: string[] = []
@@ -123,7 +136,12 @@ export async function startWorld(): Promise<World> {
     if (!executable) throw new Error('No Chrome or Chromium on this machine: `bunx playwright-core install chromium`.')
     browser = await chromium.launch({ executablePath: executable.path, headless: true })
     /* The page as the host's frame gets it: opened with the launch, so its ticket is printed into it. */
-    const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, extraHTTPHeaders: { authorization: `Bearer ${SECRET}` } })
+    const page = await browser.newPage({
+      viewport: options.viewport ?? { width: 1000, height: 700 },
+      deviceScaleFactor: options.scale ?? 1,
+      extraHTTPHeaders: { authorization: `Bearer ${SECRET}` },
+    })
+    if (options.init) await page.addInitScript(options.init)
     page.on('pageerror', (error) => problems.push(`the module's page: ${error.message}`))
     /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
     if (process.env.BEHAVIOUR_DEBUG === '1')
@@ -143,6 +161,7 @@ export async function startWorld(): Promise<World> {
       site: (path) => `http://127.0.0.1:${site.port}${path}`,
       loads: (path) => site.loads.get(path) ?? 0,
       kept: new Map(),
+      pid: module.pid ?? 0,
       problems: () => problems.splice(0),
       end,
     }
