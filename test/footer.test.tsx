@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
 import { FOOTER_KINDS, footerItemsSchema, type FooterItem } from 'kehikot-module-protocol'
 
 import { Browser } from './hosted.tsx'
 import { FOOT, footerItems } from '../src/lib/footer.ts'
-import { MAC } from '../src/lib/input.ts'
 import type { Api } from '../src/wire/api.ts'
 import type { PageState, Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host, Kept } from '../src/wire/use-kehikot.ts'
@@ -218,28 +217,5 @@ describe('the page', () => {
     rerender(<Browser host={{ ...h, visible: false }} api={fakeApi()} makeStream={s.make} />)
     rerender(<Browser host={{ ...h, visible: true }} api={fakeApi()} makeStream={s.make} />)
     expect(s.shown).toEqual([true, false, true])
-  })
-
-  test('the browser’s Reload keys reload the page shown, from the page or anywhere else in the module', () => {
-    const s = fakeStream()
-    const { h } = host()
-    render(<Browser host={h} api={fakeApi()} makeStream={s.make} />)
-    const reloads = () => s.sent.filter((m) => m.t === 'reload').length
-    const keysSent = () => s.sent.filter((m) => m.t === 'key').length
-    const chord = { key: 'r', code: 'KeyR', metaKey: MAC, ctrlKey: !MAC }
-    expect(fireEvent.keyDown(window, chord)).toBe(false)
-    expect(reloads()).toBe(0)
-    act(() => s.events().page?.(state()))
-    fireEvent.keyDown(window, chord)
-    fireEvent.keyDown(window, { key: 'F5', code: 'F5' })
-    fireEvent.keyDown(window, { ...chord, repeat: true })
-    expect(reloads()).toBe(2)
-    const viewer = screen.getByTestId('viewer')
-    fireEvent.keyDown(viewer, chord)
-    fireEvent.keyUp(viewer, chord)
-    expect(reloads()).toBe(3)
-    expect(keysSent()).toBe(0)
-    fireEvent.keyDown(viewer, { key: 'a', code: 'KeyA' })
-    expect(keysSent()).toBe(1)
   })
 })

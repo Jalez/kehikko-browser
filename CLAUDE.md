@@ -12,6 +12,15 @@ project is the host's `spaces.tree` walked by the protocol's subtree core
 `.kehikot/browser/` moves in once, in `resolveProject` (`tree.ts`,
 `copyIntoTree`), switched by `moved.json`, the old folder kept.
 
+## Testing behaviour
+
+A new behaviour is tested by a Gherkin scenario, not a unit test: `behaviour/features/<subject>.feature`, in the
+person's words, with each step's code in `behaviour/steps/` (listed in `steps/index.ts`). `bun run behaviour`
+(`behaviour/gherkin.ts`) runs every scenario end to end against the real module: its own server and Chrome on a
+scratch profile and launch secret (`behaviour/harness/module.ts`), a loopback site that counts its loads, and the
+module's page in a headless browser. A sentence no step matches fails. The `real browser` workflow runs them.
+`BEHAVIOUR_DEBUG=1` prints what the page and its server say to each other. Add no new `*.test.ts(x)`.
+
 ## Releasing
 
 Kehikot installs and updates this module from its GitHub releases, not from `main`.
