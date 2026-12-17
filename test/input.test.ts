@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buttonName, fitFrame, keyEventParams, modifierBits, toViewport, viewportFor } from '../src/lib/input.ts'
+import { buttonName, fitFrame, keyEventParams, modifierBits, reloadChord, toViewport, viewportFor } from '../src/lib/input.ts'
 
 describe('pointer coordinates', () => {
   test('a frame the size of the canvas fills it, and a point maps one to one', () => {
@@ -61,5 +61,27 @@ describe('keys and buttons', () => {
   test('nonsense is not sent', () => {
     expect(keyEventParams({ type: 'down', key: '', code: '', keyCode: 0, modifiers: 0 })).toBeNull()
     expect(keyEventParams({ type: 'down', key: 'x'.repeat(40), code: '', keyCode: 0, modifiers: 0 })).toBeNull()
+  })
+})
+
+describe('the browser’s own Reload keys', () => {
+  const key = (over: Partial<{ key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>) => ({
+    key: 'r', code: 'KeyR', metaKey: false, ctrlKey: false, altKey: false, ...over,
+  })
+
+  test('Cmd+R on a Mac, Ctrl+R elsewhere, F5 on both, with Shift too', () => {
+    expect(reloadChord(key({ metaKey: true }), true)).toBe(true)
+    expect(reloadChord(key({ key: 'R', metaKey: true, shiftKey: true }), true)).toBe(true)
+    expect(reloadChord(key({ ctrlKey: true }), false)).toBe(true)
+    expect(reloadChord(key({ key: 'F5', code: 'F5' }), true)).toBe(true)
+    expect(reloadChord(key({ key: 'F5', code: 'F5' }), false)).toBe(true)
+  })
+
+  test('the other platform’s chord, Alt, a plain R and other keys are the page’s', () => {
+    expect(reloadChord(key({ ctrlKey: true }), true)).toBe(false)
+    expect(reloadChord(key({ metaKey: true }), false)).toBe(false)
+    expect(reloadChord(key({ metaKey: true, altKey: true }), true)).toBe(false)
+    expect(reloadChord(key({}), true)).toBe(false)
+    expect(reloadChord(key({ key: 't', code: 'KeyT', metaKey: true }), true)).toBe(false)
   })
 })

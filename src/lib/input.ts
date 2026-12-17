@@ -73,6 +73,19 @@ export function buttonName(button: number): Button {
   return button === 0 ? 'left' : button === 1 ? 'middle' : button === 2 ? 'right' : 'none'
 }
 
+/** Whether this computer is a Mac, where the browser's own keys are under Cmd rather than Ctrl. */
+export const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+
+/**
+ * Whether a key is the browser's own Reload: F5, or Cmd+R on a Mac and Ctrl+R elsewhere, Shift or not.
+ * Chrome takes those from its own window, never from keys handed to the page, so the module answers them itself.
+ */
+export function reloadChord(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac = MAC): boolean {
+  if (e.altKey) return false
+  if (e.key === 'F5') return !e.metaKey && !e.ctrlKey
+  return e.code === 'KeyR' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+}
+
 /** A key event as the page sends it to the server. */
 export interface KeyIn {
   type: 'down' | 'up'
