@@ -47,6 +47,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      - name: Pictures at 2×
+        run: bun bench/screencast-scale.ts
+
       - name: Measure
         run: bun bench/smooth.ts --json smooth-${{ matrix.os }}.json
 

@@ -240,6 +240,9 @@ export class Engine {
   private dialogTimer: ReturnType<typeof setTimeout> | null = null
   private casting = false
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
+  /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
+  private newestFrame: Frame | null = null
+  private frameSinceCommit = false
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   /** Viewers whose page is hidden (`kehikot.visible`): told the page's news, sent no frames. */
   private hidden = new Set<Listener>()
@@ -489,6 +492,7 @@ export class Engine {
   private adopt(page: Page, front: boolean): void {
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return
+      if (page === this.current) this.frameSinceCommit = false
       const url = frame.url()
       /* A page can still send its main frame somewhere this module does not show. */
       if (!allowedUrl(url) && !url.startsWith('blob:') && !url.startsWith('chrome-error:')) {
@@ -564,6 +568,7 @@ export class Engine {
     const old = this.session
     this.session = null
     this.sessionPage = page
+    this.frameSinceCommit = false
     if (old) await old.detach().catch(() => {})
     const context = this.context
     if (!context) return
@@ -578,6 +583,8 @@ export class Engine {
         width: Math.round(event.metadata.deviceWidth ?? this.size.width),
         height: Math.round(event.metadata.deviceHeight ?? this.size.height),
       }
+      this.newestFrame = frame
+      this.frameSinceCommit = true
       for (const one of this.listeners) one.frame?.(frame)
     })
     await this.applySize(session)
@@ -627,11 +634,7 @@ export class Engine {
     if (this.pushTimer) return
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null
-      void this.readState().then((state) => {
-        this.trace(`state ${state.url}`)
-        this.lastState = state
-        for (const one of this.listeners) one.page?.(state)
-      })
+      void this.readState().then((state) => this.tell(state))
     }, 60)
   }
 
@@ -1016,10 +1019,21 @@ export class Engine {
 
   private async settled(): Promise<PageState> {
     const state = await this.readState()
+    this.tell(state)
+    return state
+  }
+
+  /**
+   * The page in front's state, to every viewer. A new page's first frames can come before its state does (the state is
+   * read after a short wait), and a viewer ends its "Opening…" cover on a frame AFTER the state that commits it: a page
+   * that paints once and stays still would leave the cover up. So the newest frame, when it is the new page's, follows.
+   */
+  private tell(state: PageState): void {
     this.trace(`state ${state.url}`)
+    const moved = state.url !== this.lastState.url
     this.lastState = state
     for (const one of this.listeners) one.page?.(state)
-    return state
+    if (moved && this.frameSinceCommit && this.newestFrame) for (const one of this.listeners) one.frame?.(this.newestFrame)
   }
 
   async currentState(): Promise<PageState> {

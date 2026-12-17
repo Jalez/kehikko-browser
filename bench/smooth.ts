@@ -364,6 +364,7 @@ async function measureModule(scale: number) {
       drawn: firstPaint,
       lifted: uncovered.after,
     }
+    console.log(`first paint at ${scale}: ${JSON.stringify({ uncovered, timeline })}`)
 
     if (uncovered.needed !== 'nothing') await uncover(w)
 
@@ -575,7 +576,14 @@ const ms = (n: number) => (Number.isFinite(n) ? `${Math.round(n)} ms` : '—')
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
 
 for (const scale of scales) {
-  const module = await measureModule(scale)
+  let module: Awaited<ReturnType<typeof measureModule>>
+  try {
+    module = await measureModule(scale)
+  } catch (error) {
+    rows.push(`### Device pixel ratio ${scale}`, '', `Browser could not be measured: ${String(error instanceof Error ? error.message : error).split('\n')[0]}`, '')
+    results[`scale ${scale}`] = { error: String(error) }
+    continue
+  }
   /* Chrome alone, on the same pages served the same way. */
   const { createServer } = await import('node:http')
   const server = createServer((request, response) => {
