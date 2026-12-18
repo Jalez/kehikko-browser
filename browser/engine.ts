@@ -187,9 +187,6 @@ const FREEZE_IN_PAGE = `(() => { try {
   window[${JSON.stringify(PAUSED)}] = { media, style, animations, raf, cancel, held }
 } catch {} })()`
 
-/** What the warm-up loads in the first tab before anyone sees it: a blank white page. */
-const WARM_PAGE = 'data:text/html,<!doctype html><title>warm</title><body style="background:#fff"><p>warm</p>'
-
 /** Two real frames after the hold, so every frame callback already asked for has run (and been held). */
 const FRAMES_IN_PAGE = `new Promise((done) => { const was = window[${JSON.stringify(PAUSED)}]; const raf = was ? was.raf : window.requestAnimationFrame; raf.call(window, () => raf.call(window, done)) })`
 
@@ -258,8 +255,6 @@ export class Engine {
   /** Pages opened for a capture: never adopted, never in front, never streamed. */
   private quiet = new Set<Page>()
   private quietNext = false
-  /** The start's warm-up is running (`warmUp`): `ready()` waits for the start to end. */
-  private warming = false
   private devtools: DevtoolsWindow | null = null
   /** Set by `end`: this process is stopping, and nothing starts the browser again. */
   private ended = false
@@ -320,7 +315,7 @@ export class Engine {
   /** The running browser, started on first use. Rejects with a sentence a person can act on. */
   async ready(): Promise<BrowserContext> {
     if (this.ended) throw new Error('Browser is stopping.')
-    if (this.context && !this.warming) return this.context
+    if (this.context) return this.context
     if (!this.starting) {
       this.starting = this.launch().then(
         (context) => {
@@ -435,60 +430,10 @@ export class Engine {
     void spawned.exited.then(gone)
     browser.on('disconnected', gone)
     const pages = context.pages()
-    /* The tab the person will see is warmed before it is adopted, so nothing of it is shown or told.
-       Until it is done, `ready()` waits for the start: an address asked for meanwhile goes to it after. */
-    const tab = pages[pages.length - 1]
-    if (tab) {
-      this.warming = true
-      const warm = { over: false }
-      try {
-        await Promise.race([this.warmUp(context, tab, warm), new Promise((resolve) => setTimeout(resolve, 3_000))])
-      } finally {
-        warm.over = true
-        this.warming = false
-      }
-    }
     for (const page of pages) this.adopt(page, false)
     const first = pages[pages.length - 1] ?? (await context.newPage())
-    await first.bringToFront().catch(() => {})
     await this.focus(first)
     return context
-  }
-
-  /**
-   * A fresh tab pays once for the first page it shows: its first frame composited, cast and encoded —
-   * 0.4-0.6 s on a Mac runner against 0.2 s for the next page in the same tab (`bench/smoothness.md`).
-   * Paid here, while the browser starts, on the tab the person will see: a blank page is loaded and cast
-   * once, then the tab goes back to about:blank with no history, so Back stays off. Given up (`warm.over`)
-   * at the start's limit, so it never touches a page the person has asked for.
-   */
-  private async warmUp(context: BrowserContext, tab: Page, warm: { over: boolean }): Promise<void> {
-    const started = Date.now()
-    const session = await context.newCDPSession(tab).catch(() => null)
-    if (!session) return
-    try {
-      await tab.goto(WARM_PAGE, { waitUntil: 'load', timeout: 3_000 })
-      if (warm.over) return
-      const cast = new Promise<void>((resolve) => {
-        session.on('Page.screencastFrame', (event: { sessionId: number }) => {
-          void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
-          resolve()
-        })
-      })
-      await session.send('Page.startScreencast', { format: 'jpeg', quality: 75, everyNthFrame: 1 }).catch(() => {})
-      await Promise.race([cast, new Promise((resolve) => setTimeout(resolve, 2_000))])
-      await session.send('Page.stopScreencast').catch(() => {})
-      this.trace(`warm ${Date.now() - started}`)
-    } catch {
-      /* Warming is a nicety: a browser that cannot is still a browser. */
-    } finally {
-      /* Past the limit the tab is the person's: left as it is (the warm page, if still there, is refused once adopted). */
-      if (!warm.over) {
-        await tab.goto(BLANK, { timeout: 3_000 }).catch(() => {})
-        await session.send('Page.resetNavigationHistory').catch(() => {})
-      }
-      await session.detach().catch(() => {})
-    }
   }
 
   /** Stop the browser; the profile stays on disk. */
@@ -570,7 +515,6 @@ export class Engine {
     page.on('domcontentloaded', () => {
       this.setLoading(page, false)
       if (page === this.current) this.pushState()
-      if (page === this.current) this.firstPicture()
     })
     page.on('dialog', (dialog) => this.onDialog(page, dialog))
     /* What the page says, for View › Console and the agent's console_log / network_failures. */
@@ -661,31 +605,6 @@ export class Engine {
     if (before) await before.detach().catch(() => {})
     this.casting = false
     if (this.anyoneLooking()) await this.cast(true)
-  }
-
-  /**
-   * A loaded page Chrome has not cast yet is shown by a screenshot: on a slow machine the first cast
-   * frame came 0.1-0.4 s after the document was ready (`bench/smoothness.md`), and a screenshot is
-   * ready sooner. Once, 80 ms after `domcontentloaded`, and only if no frame came meanwhile.
-   */
-  private firstPicture(): void {
-    const session = this.session
-    if (!session || this.frameSinceCommit) return
-    setTimeout(() => {
-      if (session !== this.session || this.frameSinceCommit || !this.casting) return
-      const asked = Date.now()
-      void session
-        .send('Page.captureScreenshot', { format: 'jpeg', quality: 75, optimizeForSpeed: true })
-        .then((shot: { data: string }) => {
-          if (session !== this.session || this.frameSinceCommit) return
-          this.trace(`quick ${Date.now() - asked}`)
-          const frame = { data: shot.data, width: this.size.width, height: this.size.height }
-          this.newestFrame = frame
-          this.frameSinceCommit = true
-          for (const one of this.listeners) one.frame?.(frame)
-        })
-        .catch(() => {})
-    }, 80)
   }
 
   private async applySize(session: CDPSession | null = this.session): Promise<void> {
