@@ -258,6 +258,8 @@ export class Engine {
   /** Pages opened for a capture: never adopted, never in front, never streamed. */
   private quiet = new Set<Page>()
   private quietNext = false
+  /** The start's warm-up is running (`warmUp`): `ready()` waits for the start to end. */
+  private warming = false
   private devtools: DevtoolsWindow | null = null
   /** Set by `end`: this process is stopping, and nothing starts the browser again. */
   private ended = false
@@ -318,7 +320,7 @@ export class Engine {
   /** The running browser, started on first use. Rejects with a sentence a person can act on. */
   async ready(): Promise<BrowserContext> {
     if (this.ended) throw new Error('Browser is stopping.')
-    if (this.context) return this.context
+    if (this.context && !this.warming) return this.context
     if (!this.starting) {
       this.starting = this.launch().then(
         (context) => {
@@ -436,7 +438,13 @@ export class Engine {
     for (const page of pages) this.adopt(page, false)
     const first = pages[pages.length - 1] ?? (await context.newPage())
     /* Before the first page is shown: a page opened in headless Chrome becomes the one in front. */
-    await Promise.race([this.warmUp(), new Promise((resolve) => setTimeout(resolve, 3_000))])
+    /* Until it is done, `ready()` waits for the start: an address asked for meanwhile goes to `first`, once it is shown. */
+    this.warming = true
+    try {
+      await Promise.race([this.warmUp(context), new Promise((resolve) => setTimeout(resolve, 3_000))])
+    } finally {
+      this.warming = false
+    }
     await first.bringToFront().catch(() => {})
     await this.focus(first)
     return context
@@ -448,11 +456,18 @@ export class Engine {
    * (`bench/smoothness.md`). Paid here, out of sight, while the browser starts, so the person's first page
    * is shown as fast as their second. A page of its own, never adopted or shown, closed after.
    */
-  private async warmUp(): Promise<void> {
+  private async warmUp(context: BrowserContext): Promise<void> {
     const started = Date.now()
-    const quiet = await this.quietPage().catch(() => null)
-    if (!quiet) return
-    const { page, context } = quiet
+    this.quietNext = true
+    let page: Page
+    try {
+      page = await context.newPage()
+    } catch {
+      return
+    } finally {
+      this.quietNext = false
+    }
+    this.quiet.add(page)
     try {
       await page.goto(WARM_PAGE, { waitUntil: 'load', timeout: 10_000 })
       const session = await context.newCDPSession(page)
