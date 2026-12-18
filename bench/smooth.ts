@@ -68,7 +68,8 @@ for (const scale of scales) {
   const sharp = await compare(module.picture.png, chrome.png)
   const row = {
     scale,
-    module: { ...module, picture: { width: module.picture.width, height: module.picture.height, frameWidth: module.picture.frameWidth, frameHeight: module.picture.frameHeight } },
+    /* Everything but the picture itself. */
+    module: { ...module, picture: { ...module.picture, png: undefined } },
     chrome: { ...chrome, png: undefined },
     sharp,
   }
