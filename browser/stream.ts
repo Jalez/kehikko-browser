@@ -223,6 +223,7 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
   }
   /* Each pane's frames go one at a time, like the page's: a slow viewer skips rather than queues. */
   const paneBusy = new Set<number>()
+  let release: (() => void) | null = null
   let gone = false
   let busy = false
   /* The viewer's page is hidden by its host: news still goes, frames do not. */
@@ -240,7 +241,17 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
       })
     },
     page: (state) => send({ t: 'page', ...state }),
-    status: (status) => send({ t: 'status', ...status, endpoint: engine.endpoint() }),
+    status: (status) => {
+      if (release && status.state === 'ready') send({ t: 'native', on: true })
+      if (release && status.state === 'failed') {
+        release()
+        release = null
+        send({ t: 'native', on: false })
+        void engine.ready().catch(() => {})
+        return
+      }
+      send({ t: 'status', ...status, endpoint: engine.endpoint() })
+    },
     dialog: (dialog) => send({ t: 'dialog', dialog }),
     /* View › Console, live. Text only: the page shows it as text. A viewer far behind skips lines; it reads /api/console when it opens the view. */
     said: (entry) => {
@@ -261,8 +272,18 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
     }
     if (!stop) {
       if (m.t !== 'hello' || m.ticket !== ticket) {
+        gone = true
         ws.close(4003, 'This page is older than the server behind it. Reload it.')
         return
+      }
+      if (engine.usingNative?.()) {
+        gone = true
+        ws.close(4004, 'Another viewer owns this native page.')
+        return
+      }
+      if (typeof m.devtools === 'string') {
+        release = engine.claim(m.devtools)
+        if (!release) send({ t: 'native', on: false })
       }
       void engine.resize({ width: num(m.width, 1280), height: num(m.height, 800) }, num(m.scale, 1))
       stop = engine.watch(listener)
@@ -288,6 +309,7 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
     if (gone) return
     gone = true
     stop?.()
+    release?.()
     stopPanes?.()
     see(false)
   }
@@ -319,6 +341,8 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
           modifiers: num(m.modifiers),
           repeat: m.repeat === true,
         })
+      case 'composition':
+        return engine.compose(String(m.text ?? '').slice(0, 100000))
       case 'text':
         return engine.insertText(String(m.text ?? ''))
       case 'copy':

@@ -1,5 +1,9 @@
 {
   "about": "Budgets for bench/smooth.ts on GitHub's ubuntu-latest runner (bench/budgets.ts). A change may only tighten one: lower a 'most', raise a 'least'. Set with headroom over the measured value, as the runner is noisy.",
+  "native": {
+    "casts": { "most": 0 },
+    "elapsedMs": { "most": 5000 }
+  },
   "scale 1": {
     "firstPaintMs": {
       "most": 150

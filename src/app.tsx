@@ -17,6 +17,7 @@ import { addressShown, alreadyOpening, alreadyShown, committed, failureFor, host
 import { EmptySpace } from '@/view/empty'
 import type { Saved } from '@/lib/saved'
 import { ConsoleView, RunsView, ShotsView, VIEWS, appendEntry, type View } from '@/view/panels'
+import { startViewer } from '@/wire/native'
 import { Viewer } from '@/view/viewer'
 import { PanesView } from '@/view/panes'
 import { panesFrom, type PaneAsk } from '@/lib/panes'
@@ -232,6 +233,11 @@ export function Browser({
     [setOpening, setTrouble],
   )
 
+  const screen = useRef<HTMLDivElement>(null)
+  const viewer = useRef<ReturnType<typeof startViewer> | null>(null)
+  const [native, setNative] = useState(false)
+  const active = useRef(false)
+  const showSurface = useRef(false)
   const stream = useMemo(
     () =>
       makeStream({
@@ -262,7 +268,8 @@ export function Browser({
           if (retryTimer.current) return
           if (now) {
             const next = committed(now, state.url)
-            if (next !== now) setOpening(next)
+            if (active.current && next.committed && !state.loading) setOpening(null)
+            else if (next !== now) setOpening(next)
           }
         },
         status: setStatus,
@@ -321,11 +328,6 @@ export function Browser({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
-  useEffect(() => {
-    stream.start({ width: 1280, height: 800, scale: window.devicePixelRatio || 1 })
-    return () => stream.stop()
-  }, [stream])
-
   /* View › Console: what the server kept, then the live lines on top. */
   useEffect(() => {
     if (view !== 'console') return
@@ -851,9 +853,26 @@ export function Browser({
   /* Moved here and still reading what belongs: the last place's page is not left showing meanwhile. */
   const readingShown = placeHere === 'reading' && !opening
 
+  const paneAsks: PaneAsk[] = host.where === 'hosted' ? panesFrom(host.addresses, closedPanes, ID) : []
+  showSurface.current = visible && !paneAsks.length && view === 'browser' && !panel && !readingShown && !emptyShown
+  const waitForHost = host.where === 'listening' || server === 'stale'
+  const panes = paneAsks.length > 0
+  useEffect(() => {
+    if (waitForHost || !screen.current) return
+    const session = startViewer(host, stream, screen.current, () => showSurface.current, on => {
+      active.current = on
+      setNative(on)
+    })
+    viewer.current = session
+    return () => {
+      viewer.current = null
+      session.stop()
+    }
+  }, [stream, waitForHost, panes])
+  useEffect(() => viewer.current?.place())
+
   if (server === 'stale') return <Cover state="stale" name="Browser" onRetry={() => location.reload()} />
 
-  const paneAsks: PaneAsk[] = host.where === 'hosted' ? panesFrom(host.addresses, closedPanes, ID) : []
   const closePane = (ask: PaneAsk) => {
     stream.send({ t: 'close', pane: ask.key })
     setClosedPanes((was) => ({ ...was, [ask.key]: ask.at }))
@@ -902,7 +921,7 @@ export function Browser({
         <PanesView key={connections} stream={stream} asks={paneAsks} states={paneStates} frames={paneFrames} copies={paneCopies} onClose={closePane} />
       ) : null}
       <div className={paneAsks.length > 0 ? 'hidden' : 'relative flex min-h-0 flex-1 flex-col'}>
-        <Viewer stream={stream} frames={frames} onCopied={copied} />
+        <Viewer native={native} screen={screen} stream={stream} frames={frames} onCopied={copied} />
         {readingShown ? <div className="bg-background absolute inset-0" data-testid="reading-place" /> : null}
         {emptyShown ? <EmptySpace api={api} projectPath={projectPath} placeKey={key} onOpen={(url) => go(url)} /> : null}
         {cover && status.state === 'ready' ? (

@@ -12,6 +12,7 @@ import { ConsoleBuffer, levelOf, requestSaid, sourceOf, sourceOfStack, type Entr
 import { clearHighlight, showHighlight, type Highlighted } from './highlight.ts'
 import { DevtoolsWindow, devtoolsFrontend, profileHeld } from './devtools.ts'
 import { findExecutable, launchArgs, PROFILE_IN_USE, spawnChrome } from './chrome.ts'
+import { nativePipe } from './native.ts'
 import type { CdpMux } from './cdp-mux.ts'
 import { CdpProxy } from './cdp-proxy.ts'
 import { Keeper, type Notice, type PageOps, type Revalidated } from './keep.ts'
@@ -319,7 +320,7 @@ export class Engine {
     if (this.ended) throw new Error('Browser is stopping.')
     if (this.context) return this.context
     if (!this.starting) {
-      this.starting = this.launch().then(
+      this.starting = (this.native ? this.attachNative(this.native) : this.launch()).then(
         (context) => {
           this.context = context
           this.setStatus({ state: 'ready', why: null })
@@ -335,6 +336,69 @@ export class Engine {
       this.setStatus({ state: 'starting', why: null })
     }
     return this.starting
+  }
+
+  private native: ReturnType<typeof nativePipe> | null = null
+  private nativeKey: string | null = null
+
+  /** Claim only an idle engine. The surface belongs to this viewer until disconnect. */
+  usingNative() { return !!this.native }
+
+  claim(endpoint: string): (() => void) | null {
+    if (this.starting || this.context || this.native || this.ended) return null
+    try {
+      const pipe = nativePipe(endpoint)
+      this.native = pipe
+      this.status = { state: 'idle', why: null }
+      return () => {
+        if (this.native === pipe) this.releaseNative(pipe)
+      }
+    } catch { return null }
+  }
+
+  private releaseNative(pipe: ReturnType<typeof nativePipe>) {
+    if (this.native !== pipe) return
+    if (this.context) this.starting = null
+    this.status = { state: 'idle', why: null }
+    this.native = null
+    this.nativeKey = null
+    this.cdp.shut(pipe.mux)
+    pipe.close()
+    this.current = null
+    this.context = null
+    this.session = null
+    this.sessionPage = null
+    this.lastState = { url: BLANK, title: '', loading: false, canBack: false, canForward: false }
+  }
+
+  private async attachNative(pipe: ReturnType<typeof nativePipe>) {
+    try {
+      await pipe.opened
+      if (this.native !== pipe) throw Error()
+      this.cdp.open(pipe.mux)
+      const browser = await chromium.connectOverCDP(this.cdp.url()!, { timeout: 8000, noDefaults: true })
+      const context = browser.contexts()[0]
+      const page = context?.pages()[0]
+      if (!context || !page || this.native !== pipe) throw Error()
+      browser.on('disconnected', () => {
+        if (this.native !== pipe) return
+        this.releaseNative(pipe)
+        this.starting = null
+        this.setStatus({ state: 'failed', why: 'Native page disconnected.' })
+      })
+      this.context = context
+      this.adopt(page, false)
+      await this.focus(page)
+      if (this.native !== pipe) throw Error()
+      return context
+    } catch {
+      this.releaseNative(pipe)
+      throw Error('Could not attach the native page.')
+    }
+  }
+
+  async compose(text: string) {
+    await this.session?.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
   }
 
   private async launch(): Promise<BrowserContext> {
@@ -448,6 +512,7 @@ export class Engine {
        which is when it writes its cookies and storage to the profile. The DevTools window is kept
        until it has closed (and removed its profile), so `forgetDevtools` on exit still finds it if a
        stop is cut short. */
+    if (this.native) this.releaseNative(this.native)
     const devtools = this.devtools
     await Promise.all([devtools?.close(), this.quit()])
     if (this.devtools === devtools) this.devtools = null
@@ -583,6 +648,7 @@ export class Engine {
     if (!context) return
     const session = await context.newCDPSession(page)
     this.session = session
+    if (this.native) return
     /* What is shown: each cast frame, and once the page is still, the same picture at the screen's own pixels. */
     this.sharp?.stop()
     const sharp = new Sharpener(session, () => (this.sharpOn ? this.size.scale : 1), (frame) => {
@@ -612,6 +678,7 @@ export class Engine {
   }
 
   private async applySize(session: CDPSession | null = this.session): Promise<void> {
+    if (this.native) return
     if (!session) return
     await session
       .send('Emulation.setDeviceMetricsOverride', {
@@ -624,6 +691,7 @@ export class Engine {
   }
 
   private async cast(on: boolean): Promise<void> {
+    if (this.native) return
     const session = this.session
     if (!session) return
     if (on) {
@@ -854,6 +922,12 @@ export class Engine {
    */
   async place(key: string, projectPath: string | null): Promise<{ kept: boolean; asIs: boolean }> {
     await this.ready()
+    if (this.native) {
+      const kept = this.nativeKey === key
+      if (!kept && this.nativeKey) await this.navigate(BLANK)
+      this.nativeKey = key
+      return { kept, asIs: false }
+    }
     this.keepProject = projectPath
     const keeper = (this.keeper ??= new Keeper<Page>(this.keepOps()))
     if (!this.trimTimer) {

@@ -13,11 +13,15 @@ import type { Frame, Sink } from '@/wire/stream'
  * what is selected and puts it on the person's clipboard.
  */
 export function Viewer({
+  native = false,
+  screen,
   stream,
   frames,
   onCopied,
   label = "The browser's page. Click to give it the keyboard.",
 }: {
+  native?: boolean
+  screen?: React.RefObject<HTMLDivElement | null>
   stream: Sink
   /** Where the parent's stream handler hands each frame. */
   frames: { current: ((frame: Frame) => void) | null }
@@ -25,7 +29,9 @@ export function Viewer({
   /** What a person and a screen reader are told this screen is (a pane says which). */
   label?: string
 }) {
-  const box = useRef<HTMLDivElement>(null)
+  const own = useRef<HTMLDivElement>(null)
+  const box = screen ?? own
+  const ime = useRef<HTMLTextAreaElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const drawn = useRef<Rect>({ left: 0, top: 0, width: 0, height: 0 })
   const frameSize = useRef({ width: 0, height: 0 })
@@ -162,6 +168,10 @@ export function Viewer({
   }, [onCopied])
 
   function point(event: { clientX: number; clientY: number }): { x: number; y: number } | null {
+    if (ime.current && box.current) {
+      const r = box.current.getBoundingClientRect()
+      return { x: event.clientX - r.left, y: event.clientY - r.top }
+    }
     const c = canvas.current
     if (!c || !frameSize.current.width) return null
     const r = c.getBoundingClientRect()
@@ -201,10 +211,11 @@ export function Viewer({
       ref={box}
       tabIndex={0}
       data-testid="viewer"
+      data-native={native || undefined}
       aria-label={label}
       className="relative min-h-0 flex-1 overflow-hidden bg-white outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       onPointerDown={(event) => {
-        box.current?.focus()
+        ;(ime.current ?? box.current)?.focus({ preventScroll: true })
         ;(event.target as Element).setPointerCapture?.(event.pointerId)
         pressed.current = event.buttons
         mouse('down', event)
@@ -225,7 +236,7 @@ export function Viewer({
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         /* Reload is the module's to answer (`Browser`), not the page's. */
-        if (reloadChord(event)) return
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || reloadChord(event)) return
         const chord = event.metaKey || event.ctrlKey
         /* Paste arrives as a paste event (above); copy is answered with the page's selection. */
         if (chord && event.code === 'KeyV') return
@@ -234,13 +245,22 @@ export function Viewer({
         stream.send({ t: 'key', type: 'down', key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifierBits(event), repeat: event.repeat })
       }}
       onKeyUp={(event) => {
-        if (reloadChord(event)) return
+        if (event.nativeEvent.isComposing || event.keyCode === 229 || reloadChord(event)) return
         if ((event.metaKey || event.ctrlKey) && event.code === 'KeyV') return
         event.preventDefault()
         stream.send({ t: 'key', type: 'up', key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifierBits(event) })
       }}
     >
-      <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+      {native ? (
+        <textarea ref={ime} aria-label={label} autoComplete="off" spellCheck={false}
+          className="pointer-events-none absolute size-px opacity-0"
+          onCompositionUpdate={event => stream.send({ t: 'composition', text: event.data })}
+          onCompositionEnd={event => {
+            stream.send({ t: event.data ? 'text' : 'composition', text: event.data })
+            event.currentTarget.value = ''
+          }}
+        />
+      ) : <canvas ref={canvas} className="absolute inset-0 h-full w-full" />}
     </div>
   )
 }

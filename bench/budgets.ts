@@ -90,7 +90,7 @@ const shown = (n: number | undefined) => (n === undefined || !Number.isFinite(n)
 
 for (const [scale, bounds] of Object.entries(budgets)) {
   if (typeof bounds === 'string') continue
-  const now = numbers(rowOf(after, scale))
+  const now = scale === 'native' ? after.native as unknown as Record<string, number> ?? {} : numbers(rowOf(after, scale))
   const then = before ? numbers(rowOf(before, scale)) : {}
   const error = rowOf(after, scale)?.error
   if (error) failures.push(`${scale}: Browser could not be measured: ${error.split('\n')[0]}`)

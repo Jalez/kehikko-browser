@@ -57,6 +57,9 @@ jobs:
       - name: Measure
         run: bun bench/smooth.ts --json smooth-${{ matrix.os }}.json
 
+      - name: Native page adapter (Chrome as the single-page CDP peer)
+        run: bun bench/native.ts smooth-${{ matrix.os }}.json
+
       # The base, as it is, measured by this change's bench and harness.
       - name: Measure the base
         if: github.event_name == 'pull_request'

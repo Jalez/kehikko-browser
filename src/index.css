@@ -117,3 +117,12 @@
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
 }
+
+html:has([data-native]),
+body:has([data-native]),
+[data-native] {
+  background: transparent;
+}
+body:has([data-native]) [data-kehikot-page] > :not(:has([data-native])) {
+  background-color: var(--background);
+}
