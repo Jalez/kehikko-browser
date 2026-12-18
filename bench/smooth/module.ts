@@ -1,5 +1,5 @@
 import { startWorld, until, type World } from '../../behaviour/harness/module.ts'
-import { differs, near, p95, sleep, type Draw } from './numbers.ts'
+import { differs, median, near, p95, sleep, type Draw } from './numbers.ts'
 import { INIT, PAGES, ROUNDS, VIEW } from './pages.ts'
 import { others, tree } from './procs.ts'
 
@@ -173,7 +173,18 @@ async function wheelScrollOf(w: World) {
   const gaps = scrolled.slice(1).map((one, i) => one.t - scrolled[i]!.t)
   const bytes = sent1.bytes - sent0.bytes
   const frames = sent1.frames - sent0.frames
+  /* Where frames go missing: cast by Chrome (the engine's trace), carried by the socket, drawn by the page. */
+  const during = traced(w).filter((one) => one.at >= t0 && one.at <= t0 + seconds * 1000)
+  const wheels = during.filter((one) => one.what === 'wheel').map((one) => Number(one.detail))
   return {
+    lost: {
+      castFps: during.filter((one) => one.what === 'frame').length / seconds,
+      socketFps: frames / seconds,
+      drawnFps: scrolled.length / seconds,
+      wheelsPerSecond: wheels.length / seconds,
+      wheelDispatchMedianMs: median(wheels),
+      wheelDispatchP95Ms: p95(wheels),
+    },
     window: { from: t0, seconds },
     scroll: { fps: scrolled.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
     cpu: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },

@@ -86,6 +86,8 @@ for (const scale of scales) {
     `| Wheel to paint, median / p95 | ${ms(median(module.wheel))} / ${ms(p95(module.wheel))} | ${ms(median(chrome.wheel))} / ${ms(p95(chrome.wheel))} |`,
     `| Frames per second, page scrolling itself at 60 | ${module.auto.fps.toFixed(1)} (longest gap ${ms(module.auto.worstGap)}) | ${chrome.auto.fps.toFixed(1)} (longest gap ${ms(chrome.auto.worstGap)}) |`,
     `| Frames per second while scrolling | ${module.scroll.fps.toFixed(1)} | ${chrome.scroll.fps.toFixed(1)} |`,
+    `| While scrolling: cast by Chrome / on the socket / drawn | ${module.lost.castFps.toFixed(1)} / ${module.lost.socketFps.toFixed(1)} / ${module.lost.drawnFps.toFixed(1)} frames/s | — |`,
+    `| Wheel steps dispatched; each took (median / p95) | ${module.lost.wheelsPerSecond.toFixed(1)}/s; ${ms(module.lost.wheelDispatchMedianMs)} / ${ms(module.lost.wheelDispatchP95Ms)} | — |`,
     `| Longest gap / p95 gap while scrolling | ${ms(module.scroll.worstGap)} / ${ms(module.scroll.p95Gap)} | ${ms(chrome.scroll.worstGap)} / ${ms(chrome.scroll.p95Gap)} |`,
     `| Processor while scrolling (cores) | module ${module.cpu.module.toFixed(2)} + its page ${module.cpu.viewer.toFixed(2)} | ${chrome.cpu.toFixed(2)} |`,
     `| Socket while scrolling | ${(module.stream.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s, ${module.stream.framesPerSecond.toFixed(1)} frames/s, ${Math.round(module.stream.bytesPerFrame / 1024)} KB a frame | — |`,

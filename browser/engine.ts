@@ -744,6 +744,7 @@ export class Engine {
   async wheel(event: { x: number; y: number; dx: number; dy: number; modifiers: number }): Promise<void> {
     if (!this.session) return
     const clamp = (n: number) => Math.max(-5000, Math.min(5000, Number(n) || 0))
+    const started = Date.now()
     await this.session
       .send('Input.dispatchMouseEvent', {
         type: 'mouseWheel',
@@ -754,6 +755,7 @@ export class Engine {
         modifiers: event.modifiers & 15,
       } as never)
       .catch(() => {})
+    this.trace(`wheel ${Date.now() - started}`)
   }
 
   async key(event: KeyIn): Promise<void> {
