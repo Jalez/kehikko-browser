@@ -48,3 +48,16 @@ Memory is a sum of resident sizes and overcounts shared pages. It counts the dev
 A1 and A2 shipped together (0.11.21). Then A4, A3, A5 and A6, one pull request each, measured before and after by the
 `smoothness` workflow, with Gherkin scenarios for what a person sees and `bench/budgets.json` tightened as each lands.
 C is written up as a design for the person to decide on, and not built.
+
+## Native page adapter
+
+The native row comes from `bun bench/native.ts <report.json>` on CI. Chrome serves a single blank page behind
+a loopback socket with the same path shape as Desktop. The timer starts after attachment and covers navigation,
+agent reads from both sides, pointer, wheel, key and composition commands. The five-second ceiling is a timeout
+for this whole exchange. A native viewer may start zero screencasts. The existing base comparison applies to both
+limits. Desktop's packaged D2 fixture measures texture delivery and composition on Apple silicon separately.
+
+The module uses one native page for one foreground viewer. The host owns the page's size and lifetime. A change
+of space clears the page before opening that space's saved address. There is no warm page cache in this mode.
+Multiple panes need multiple targets and use the streaming browser. A second viewer cannot join an active native
+session. Hosts that decline, or a browser already running when the surface is offered, keep the regular stream.

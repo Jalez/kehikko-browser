@@ -109,7 +109,12 @@ export class Stream {
 
   constructor(private readonly events: StreamEvents) {}
 
-  start(size: { width: number; height: number; scale: number }): void {
+  private endpoint?: string
+  private native?: (on: boolean) => void
+
+  start(size: { width: number; height: number; scale: number }, endpoint?: string, native?: (on: boolean) => void): void {
+    this.endpoint = endpoint
+    this.native = native
     if (!this.sized) this.size = size
     this.closed = false
     this.connect()
@@ -120,6 +125,7 @@ export class Stream {
     if (this.retry) clearTimeout(this.retry)
     this.ws?.close()
     this.ws = null
+    this.events.open?.(false)
   }
 
   private connect(): void {
@@ -130,13 +136,16 @@ export class Stream {
     const ws = new WebSocket(url)
     ws.binaryType = 'arraybuffer'
     this.ws = ws
+    let negotiating = !!this.endpoint
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: 'hello', ticket: ticket(), ...this.size }))
+      if (this.ws !== ws) return
+      ws.send(JSON.stringify({ t: 'hello', ticket: ticket(), devtools: this.endpoint, ...this.size }))
       if (this.hidden) ws.send(JSON.stringify({ t: 'shown', on: false }))
       if (this.sharp) ws.send(JSON.stringify({ t: 'sharp', on: true }))
-      this.events.open?.(true)
+      if (!negotiating) this.events.open?.(true)
     }
     ws.onmessage = (event) => {
+      if (this.ws !== ws) return
       /* A frame is the one binary message; everything else is JSON text. */
       if (event.data instanceof ArrayBuffer) {
         const frame = readFrame(event.data)
@@ -153,6 +162,12 @@ export class Stream {
         return
       }
       switch (m.t) {
+        case 'native':
+          this.native?.(m.on === true)
+          this.endpoint = undefined
+          if (negotiating) this.events.open?.(true)
+          negotiating = false
+          break
         case 'frame':
           this.events.frame?.(m as never)
           break
@@ -201,6 +216,8 @@ export class Stream {
     ws.onclose = (event) => {
       if (this.ws !== ws) return
       this.ws = null
+      this.native?.(false)
+      this.endpoint = undefined
       this.events.open?.(false)
       if (event.code === 4003) {
         this.events.said?.(event.reason || 'This page is older than its server. Reload it.')

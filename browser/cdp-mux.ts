@@ -152,7 +152,7 @@ export class CdpMux {
       if (client.gone) return
       const result = m.result as Json | undefined
       /* A session a client attached to is that client's. */
-      if (method === 'Target.attachToTarget' && typeof result?.sessionId === 'string') this.own(client, result.sessionId)
+      if ((method === 'Target.attachToTarget' || method === 'Target.attachToBrowserTarget') && typeof result?.sessionId === 'string') this.own(client, result.sessionId)
       client.socket.send(JSON.stringify(this.toClient(client, { ...m, id })))
       return
     }

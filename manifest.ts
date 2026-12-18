@@ -67,7 +67,7 @@ export const DECLARED: Manifest = manifestSchema.parse({
     protocol: `>=${PROTOCOL} <${PROTOCOL + 1}`,
     /* trackers:read for `tracker.get` (a picked ref's page); state:keep for whether this container follows picks;
        spaces:read for `spaces.tree`: on the tree of spaces, which space keeps which place. */
-    uses: ['trackers:read', 'state:keep', 'spaces:read'],
+    uses: ['trackers:read', 'state:keep', 'spaces:read', 'view:native'],
     /* True because this module keeps material and takes writes: the host then
        frames it on its real origin, so its scripts, `/api` calls and its
        stream socket are plain same-origin requests. See vite.config.ts. */
