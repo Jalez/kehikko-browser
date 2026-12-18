@@ -492,6 +492,7 @@ export class Engine {
   private adopt(page: Page, front: boolean): void {
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return
+      if (page === this.current) this.trace(`commit ${frame.url()}`)
       if (page === this.current) this.frameSinceCommit = false
       const url = frame.url()
       /* A page can still send its main frame somewhere this module does not show. */
@@ -507,6 +508,7 @@ export class Engine {
        same-document change (history.pushState) sends no request and is not a load. */
     page.on('request', (request) => {
       if (mainNavigation(page, request)) this.setLoading(page, true)
+      if (page === this.current && mainNavigation(page, request)) this.trace(`request ${request.url()}`)
     })
     page.on('domcontentloaded', () => {
       this.setLoading(page, false)
@@ -526,6 +528,7 @@ export class Engine {
       if (said) this.note(said)
     })
     page.on('response', (response) => {
+      if (page === this.current && mainNavigation(page, response.request())) this.trace(`response ${response.url()}`)
       if (mainNavigation(page, response.request()) && response.status() < 300) {
         const headers = response.headers()
         this.validators.set(page, { ...(headers.etag ? { etag: headers.etag } : {}), ...(headers['last-modified'] ? { lastModified: headers['last-modified'] } : {}) })

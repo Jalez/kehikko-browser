@@ -1,7 +1,7 @@
 import { expect } from 'bun:test'
 
 import type { StepDef } from '../gherkin.ts'
-import { until, type World } from '../harness/module.ts'
+import { lately, until, type World } from '../harness/module.ts'
 
 const SHOWN = '/shown'
 
@@ -20,7 +20,9 @@ export const RELOAD_KEYS: StepDef[] = [
       const field = w.page.locator('input[data-slot="input"]').first()
       await field.fill(w.site(SHOWN))
       await field.press('Enter')
-      await until('the site\'s page is loaded in Browser', () => w.loads(SHOWN) === 1, 20_000)
+      await until('the site\'s page is loaded in Browser', () => w.loads(SHOWN) === 1, 20_000).catch((error: Error) => {
+        throw new Error(`${error.message}; loaded ${w.loads(SHOWN)} times; the engine: ${lately(w)}`)
+      })
       /* Shown, as the person sees it: the module has heard the page is there, and Back goes back from it. */
       await until('Browser offers to go back from the page it shows', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
       expect(await field.inputValue()).toBe(w.site(SHOWN))

@@ -177,10 +177,18 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
         socket.on('framesent', line('page >'))
         socket.on('framereceived', line('page <'))
       })
+    /* Vite may reload the page while it optimises its dependencies on a cold start, after the page looked
+       ready: settled when a second and a half passes with the page still and no reload. */
+    let loads = 0
+    page.on('framenavigated', (frame) => frame === page.mainFrame() && (loads += 1))
     await page.goto(`${origin}/app`, { waitUntil: 'networkidle' })
-    await page.getByTestId('viewer').waitFor({ timeout: READY_MS })
-    /* Vite may reload the page once while it optimises its dependencies: settled when it stops. */
-    await page.waitForLoadState('networkidle')
+    for (let round = 0; round < 4; round++) {
+      await page.getByTestId('viewer').waitFor({ timeout: READY_MS })
+      await page.waitForLoadState('networkidle')
+      const seen = loads
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      if (loads === seen) break
+    }
     /* What a reload of the module's own page would lose. */
     await page.evaluate(() => ((window as unknown as { behaviourMark: number }).behaviourMark = 1))
     return {
@@ -198,4 +206,19 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
     await end()
     throw error
   }
+}
+
+/** What the engine did, for a failure to quote: its trace lines of the last seconds, newest last. */
+export function lately(w: World, seconds = 25): string {
+  const since = Date.now() - seconds * 1000
+  return w
+    .said()
+    .split('\n')
+    .filter((line) => {
+      const m = /trace (\d+) (\S+)/.exec(line)
+      return m && Number(m[1]) >= since && m[2] !== 'frame' && m[2] !== 'echo'
+    })
+    .map((line) => line.replace(/^.*trace \d+ /, ''))
+    .slice(-25)
+    .join(' | ')
 }
