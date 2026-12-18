@@ -20,7 +20,27 @@ const flag = (name: string) => {
   const at = args.indexOf(name)
   return at >= 0 ? args[at + 1] : undefined
 }
-const read = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>
+/** What `bench/smooth.ts` wrote for one device pixel ratio, as far as the budgets read it. */
+interface Row {
+  error?: string
+  module: {
+    firstPaint: number
+    uncovered?: { after: number }
+    click?: number[]
+    key?: number[]
+    wheel?: number[]
+    scroll?: { fps: number; worstGap: number }
+    auto?: { fps: number }
+    cpu?: { module: number; viewer: number }
+    picture?: { frameToCanvas?: number; laidOutAtView?: boolean }
+  }
+}
+type Results = Record<string, Row | string | undefined> & { platform?: string }
+const read = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as Results
+const rowOf = (results: Results | null, scale: string): Row | undefined => {
+  const row = results?.[scale]
+  return typeof row === 'object' ? row : undefined
+}
 
 const median = (list: number[] = []) => {
   if (!list.length) return NaN
@@ -29,7 +49,7 @@ const median = (list: number[] = []) => {
 }
 
 /** The budgeted numbers of one device pixel ratio, from what `bench/smooth.ts` wrote. */
-function numbers(row: any): Record<string, number> {
+function numbers(row: Row | undefined): Record<string, number | undefined> {
   if (!row || row.error) return {}
   const m = row.module
   return {
@@ -42,7 +62,8 @@ function numbers(row: any): Record<string, number> {
     wheelScrollWorstGapMs: m.scroll?.worstGap,
     selfScrollFps: m.auto?.fps,
     processorCores: (m.cpu?.module ?? NaN) + (m.cpu?.viewer ?? NaN),
-    framePixelsWide: m.picture?.frameWidth,
+    frameToCanvas: m.picture?.frameToCanvas ?? NaN,
+    laidOutAtView: m.picture?.laidOutAtView ? 1 : 0,
   }
 }
 
@@ -57,9 +78,10 @@ const shown = (n: number | undefined) => (n === undefined || !Number.isFinite(n)
 
 for (const [scale, bounds] of Object.entries(budgets)) {
   if (typeof bounds === 'string') continue
-  const now = numbers(after[scale])
-  const then = before ? numbers(before[scale]) : {}
-  if (after[scale]?.error) failures.push(`${scale}: Browser could not be measured: ${String(after[scale].error).split('\n')[0]}`)
+  const now = numbers(rowOf(after, scale))
+  const then = before ? numbers(rowOf(before, scale)) : {}
+  const error = rowOf(after, scale)?.error
+  if (error) failures.push(`${scale}: Browser could not be measured: ${error.split('\n')[0]}`)
   for (const [name, bound] of Object.entries(bounds)) {
     const value = now[name]
     const budget = bound.most !== undefined ? `≤ ${bound.most}` : `≥ ${bound.least}`
