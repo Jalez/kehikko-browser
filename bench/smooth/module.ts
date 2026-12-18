@@ -272,16 +272,20 @@ async function pictureOf(w: World, box: Box) {
 }
 
 /** View › Sharp text, turned on as a person would: the module's own header menu, then the toggle. */
-async function turnSharpOn(w: World) {
+async function turnSharpOn(w: World): Promise<boolean> {
   await w.page.locator('button[aria-label^="Menu"]').first().click()
-  await w.page.locator('[data-item="sharp"]').click()
+  const toggle = w.page.locator('[data-item="sharp"]')
+  /* A Browser from before the toggle (the base, measured with this bench) has none: nothing to measure. */
+  const there = (await toggle.count()) > 0
+  if (there) await toggle.click()
   await w.page.keyboard.press('Escape').catch(() => {})
+  return there
 }
 
 /** The same measures again with Sharp text on (Retina only): the picture when still, and the wheel at 60 Hz
     on the long page once a sharp picture of it has been taken, which is where its cost shows. */
 async function withSharpOf(w: World, box: Box) {
-  await turnSharpOn(w)
+  if (!(await turnSharpOn(w))) return null
   const { pageSaid: _, ...picture } = await pictureOf(w, box)
   await openIn(w, '/long')
   await sleep(1_500)
