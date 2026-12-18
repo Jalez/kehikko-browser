@@ -735,6 +735,7 @@ export class Engine {
   }
 
   async mouse(event: { type: string; x: number; y: number; button: string; buttons: number; clickCount: number; modifiers: number }): Promise<void> {
+    this.sharp?.input()
     const type = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.type]
     if (!type || !this.session) return
     await this.session
@@ -751,6 +752,7 @@ export class Engine {
   }
 
   async wheel(event: { x: number; y: number; dx: number; dy: number; modifiers: number }): Promise<void> {
+    this.sharp?.input()
     if (!this.session) return
     const clamp = (n: number) => Math.max(-5000, Math.min(5000, Number(n) || 0))
     const started = Date.now()
@@ -768,6 +770,7 @@ export class Engine {
   }
 
   async key(event: KeyIn): Promise<void> {
+    this.sharp?.input()
     const params = keyEventParams(event)
     if (!params || !this.session) return
     await this.session.send('Input.dispatchKeyEvent', params as never).catch(() => {})
@@ -775,6 +778,7 @@ export class Engine {
 
   /** Text pasted on the module's page, typed into whatever has focus in the browser. */
   async insertText(text: string): Promise<void> {
+    this.sharp?.input()
     if (!this.session || typeof text !== 'string' || !text) return
     await this.session.send('Input.insertText', { text: text.slice(0, 100_000) }).catch(() => {})
   }

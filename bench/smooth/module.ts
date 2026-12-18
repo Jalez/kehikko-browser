@@ -229,6 +229,8 @@ async function pictureOf(w: World, box: Box) {
   const stillFrom = Date.now()
   await sleep(2_000)
   const sharpWhileStill = traced(w).filter((one) => one.what === 'sharp' && one.at >= stillFrom).length
+  /* How long each sharp picture took to take, over the whole run. */
+  const sharpTakes = traced(w).filter((one) => one.what === 'sharp').map((one) => Number(one.detail))
   /* The last frame the viewer drew, read before the copy below draws one of its own. */
   const last = (await draws(w)).at(-1)!
   const picture = (await w.page.evaluate(() => {
@@ -251,6 +253,8 @@ async function pictureOf(w: World, box: Box) {
     /* Frame pixels for each canvas pixel, at most 1: 0.5 is a half-resolution picture. */
     frameToCanvas: Math.min(1, last.w / picture.width),
     sharpWhileStill,
+    sharpTakenMedianMs: median(sharpTakes),
+    sharpTaken: sharpTakes.length,
     laidOutAtView: Number(laidOut.get('w')) === Math.round(box.width) && Number(laidOut.get('h')) === Math.round(box.height),
     pageSaid: said,
   }

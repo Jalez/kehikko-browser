@@ -3,7 +3,7 @@ import type { CDPSession } from 'playwright-core'
 import type { Frame } from './engine.ts'
 
 /** How long the page must stay still before its picture is taken again at the screen's own pixels. */
-export const STILL_MS = 150
+export const STILL_MS = 300
 
 /**
  * A still page shown at the screen's full sharpness.
@@ -39,6 +39,14 @@ export class Sharpener {
     this.show(frame)
     this.arm()
     return true
+  }
+
+  /** The person acted (pointer, wheel, keys): the page may be about to move, so a sharp picture pending
+      or being taken is not shown, and the wait starts again from now. When the sharp picture is already
+      shown, nothing is taken again unless the page itself changes (a new cast frame). */
+  input(): void {
+    this.stop()
+    if (this.sharpOf === null) this.arm()
   }
 
   /** Stop waiting: the session is going, or the page is out of sight. */
