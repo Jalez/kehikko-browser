@@ -143,6 +143,25 @@ async function firstPaintOf(w: World, box: Box, scale: number) {
   return { firstPaint, uncovered, timeline, frame: { width: firstGreen.w, height: firstGreen.h } }
 }
 
+/** First paint again, on a page of another site (localhost, not 127.0.0.1: a new renderer process), once the
+    browser has shown one page: what the first paint costs that a warm browser does not. */
+async function againOf(w: World, box: Box) {
+  await probe(w, centreOf(box))
+  const start = (await draws(w)).length
+  const before = w.loads('/react')
+  const field = w.page.locator('input[data-slot="input"]').first()
+  await field.fill(w.site('/react').replace('127.0.0.1', 'localhost'))
+  await field.press('Enter')
+  await until('/react on localhost is loaded', () => w.loads('/react') > before, 20_000)
+  const enterAt = (await inputs(w)).filter((one) => one.k === 'keydown').at(-1)?.t ?? NaN
+  await until('it is drawn', async () => (await draws(w)).slice(start).some((one) => near(one.rgb, [0, 192, 0])), 10_000)
+  const green = (await draws(w)).slice(start).find((one) => near(one.rgb, [0, 192, 0]))!
+  const origin = ((await w.page.evaluate(() => performance.timeOrigin)) as number) + enterAt
+  const request = traced(w).find((one) => one.what === 'request' && one.detail.includes('localhost'))
+  await probe(w, null)
+  return { firstPaint: green.t - enterAt, request: request ? request.at - origin : NaN }
+}
+
 /** Click, key and wheel step to the first frame drawn that shows each. */
 async function inputsOf(w: World, box: Box) {
   const centre = centreOf(box)
@@ -272,11 +291,12 @@ export async function measureModule(scale: number) {
     const box = await viewerBox(w)
     const first = await firstPaintOf(w, box, scale)
     const inputs = await inputsOf(w, box)
+    const again = await againOf(w, box).catch(() => ({ firstPaint: NaN, request: NaN }))
     const scrolling = await wheelScrollOf(w, box)
     const auto = await selfScrollOf(w, box)
     const picture = await pictureOf(w, box)
     const { pageSaid, ...shown } = picture
-    return { ...first, ...inputs, ...scrolling, auto, picture: shown, pageSaid }
+    return { ...first, again, ...inputs, ...scrolling, auto, picture: shown, pageSaid }
   } finally {
     await w.end()
   }
