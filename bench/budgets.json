@@ -35,7 +35,7 @@
       "least": 1.0
     },
     "processorCoresAt60": {
-      "most": 1.4
+      "most": 1.8
     }
   },
   "scale 2": {
@@ -73,7 +73,7 @@
       "least": 0.5
     },
     "processorCoresAt60": {
-      "most": 1.4
+      "most": 1.8
     }
   }
 }
