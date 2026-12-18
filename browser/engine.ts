@@ -553,6 +553,7 @@ export class Engine {
     page.on('domcontentloaded', () => {
       this.setLoading(page, false)
       if (page === this.current) this.pushState()
+      if (page === this.current) this.firstPicture()
     })
     page.on('dialog', (dialog) => this.onDialog(page, dialog))
     /* What the page says, for View › Console and the agent's console_log / network_failures. */
@@ -643,6 +644,31 @@ export class Engine {
     if (before) await before.detach().catch(() => {})
     this.casting = false
     if (this.anyoneLooking()) await this.cast(true)
+  }
+
+  /**
+   * A loaded page Chrome has not cast yet is shown by a screenshot: on a slow machine the first cast
+   * frame came 0.1-0.4 s after the document was ready (`bench/smoothness.md`), and a screenshot is
+   * ready sooner. Once, 80 ms after `domcontentloaded`, and only if no frame came meanwhile.
+   */
+  private firstPicture(): void {
+    const session = this.session
+    if (!session || this.frameSinceCommit) return
+    setTimeout(() => {
+      if (session !== this.session || this.frameSinceCommit || !this.casting) return
+      const asked = Date.now()
+      void session
+        .send('Page.captureScreenshot', { format: 'jpeg', quality: 75, optimizeForSpeed: true })
+        .then((shot: { data: string }) => {
+          if (session !== this.session || this.frameSinceCommit) return
+          this.trace(`quick ${Date.now() - asked}`)
+          const frame = { data: shot.data, width: this.size.width, height: this.size.height }
+          this.newestFrame = frame
+          this.frameSinceCommit = true
+          for (const one of this.listeners) one.frame?.(frame)
+        })
+        .catch(() => {})
+    }, 80)
   }
 
   private async applySize(session: CDPSession | null = this.session): Promise<void> {
