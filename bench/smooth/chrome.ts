@@ -8,7 +8,7 @@ import { turnWheel } from './wheel.ts'
 
 /* ---------------- Chrome alone. ---------------- */
 
-export async function measureChrome(scale: number, site: (path: string) => string) {
+export async function measureChrome(scale: number, site: (path: string) => string, frame?: { width: number; height: number }) {
   const executable = findExecutable()
   if (!executable) throw new Error('no Chrome')
   const browser: Browser = await chromium.launch({ executablePath: executable.path, headless: true, args: ['--force-color-profile=srgb'] })
@@ -56,7 +56,17 @@ export async function measureChrome(scale: number, site: (path: string) => strin
     await page.goto(site('/quality'))
     await sleep(1_500)
     const png = `data:image/png;base64,${(await page.screenshot({ type: 'png' })).toString('base64')}`
+    /* The same page at exactly the size Browser lays it out at (its view, not this window), losslessly: what
+       Browser's still picture should look like, pixel for pixel, for its fidelity. */
+    let reference: string | null = null
+    if (frame) {
+      await page.setViewportSize(frame)
+      await page.goto(site('/quality'))
+      await sleep(1_500)
+      reference = `data:image/png;base64,${(await page.screenshot({ type: 'png' })).toString('base64')}`
+    }
     return {
+      reference,
       firstPaint,
       click: lat.slice(0, ROUNDS),
       key: lat.slice(ROUNDS, ROUNDS * 2),
