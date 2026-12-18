@@ -63,11 +63,16 @@ for (const scale of scales) {
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as { port: number }).port
-  const chrome = await measureChrome(scale, (path) => `http://127.0.0.1:${port}${path}`)
+  const chrome = await measureChrome(scale, (path) => `http://127.0.0.1:${port}${path}`, { width: module.frame.width, height: module.frame.height })
   server.close()
   const sharp = await compare(module.picture.png, chrome.png)
   const withSharp = module.withSharp
   const sharpOn = withSharp ? await compare(withSharp.picture.png, chrome.png) : null
+  /* How close the still picture is to Chrome's own lossless one of the same page at the same size (PSNR). */
+  const fidelity = {
+    still: chrome.reference ? (await compare(module.picture.png, chrome.reference)).psnr : NaN,
+    sharpOn: chrome.reference && withSharp ? (await compare(withSharp.picture.png, chrome.reference)).psnr : NaN,
+  }
   const row = {
     scale,
     /* Everything but the pictures themselves. */
@@ -76,7 +81,8 @@ for (const scale of scales) {
       picture: { ...module.picture, png: undefined },
       withSharp: withSharp ? { ...withSharp, picture: { ...withSharp.picture, png: undefined }, edge: sharpOn?.edgeModule } : null,
     },
-    chrome: { ...chrome, png: undefined },
+    chrome: { ...chrome, png: undefined, reference: undefined },
+    fidelity,
     sharp,
   }
   results[`scale ${scale}`] = row
@@ -108,6 +114,7 @@ for (const scale of scales) {
     `| Size the shown page says it has | ${[...new Set(module.pageSaid.map((one) => decodeURIComponent(one)))].slice(-3).join(', ')} | ${VIEW.width}×${VIEW.height} at ${scale} |`,
     `| Sharpness: PSNR against Chrome | ${sharp.psnr.toFixed(1)} dB | — |`,
     `| Edge energy (more is sharper) | ${sharp.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+    `| Fidelity of the still picture to Chrome's own, same size (PSNR, more is closer) | ${fidelity.still.toFixed(1)} dB${withSharp ? `; with Sharp text on ${fidelity.sharpOn.toFixed(1)} dB` : ''} | — |`,
     ...(withSharp && sharpOn
       ? [
           `| **With View › Sharp text on:** edge energy | ${sharpOn.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,

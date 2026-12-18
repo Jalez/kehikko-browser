@@ -39,6 +39,9 @@
     },
     "sharpWhileStill": {
       "most": 0
+    },
+    "stillFidelityDb": {
+      "least": 29
     }
   },
   "scale 2": {
@@ -80,6 +83,12 @@
     },
     "sharpWhileStill": {
       "most": 0
+    },
+    "stillFidelityDb": {
+      "least": 23
+    },
+    "sharpTextFidelityDb": {
+      "least": 33
     },
     "sharpTextFrameToCanvas": {
       "least": 0.9

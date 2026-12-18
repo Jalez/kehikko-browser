@@ -23,6 +23,8 @@ const flag = (name: string) => {
 /** What `bench/smooth.ts` wrote for one device pixel ratio, as far as the budgets read it. */
 interface Row {
   error?: string
+  /** The still picture against Chrome's lossless one of the same page at the same size, in dB. */
+  fidelity?: { still?: number; sharpOn?: number }
   module: {
     firstPaint: number
     uncovered?: { after: number }
@@ -69,6 +71,8 @@ function numbers(row: Row | undefined): Record<string, number | undefined> {
     frameToCanvas: m.picture?.frameToCanvas ?? NaN,
     laidOutAtView: m.picture?.laidOutAtView ? 1 : 0,
     sharpWhileStill: m.picture?.sharpWhileStill ?? NaN,
+    stillFidelityDb: row.fidelity?.still,
+    sharpTextFidelityDb: row.fidelity?.sharpOn,
     sharpTextFrameToCanvas: m.withSharp?.picture?.frameToCanvas,
     sharpTextWhileStill: m.withSharp?.picture?.sharpWhileStill,
     sharpTextProcessorCoresAt60: m.withSharp?.cpuAt60 ? m.withSharp.cpuAt60.module + m.withSharp.cpuAt60.viewer : undefined,

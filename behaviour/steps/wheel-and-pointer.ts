@@ -5,7 +5,7 @@ import type { StepDef } from '../gherkin.ts'
 import { lately, until, type World } from '../harness/module.ts'
 
 /** The last `/<what>?…` the shown page asked the site for, as its query. */
-const lastSaid = (w: World, what: string) => {
+export const lastSaid = (w: World, what: string) => {
   const last = w.asked.filter((one) => one.startsWith(`/${what}?`)).at(-1)
   return last ? new URLSearchParams(last.split('?')[1]) : null
 }
@@ -18,7 +18,7 @@ const viewBox = async (w: World) => {
 
 export const WHEEL_AND_POINTER: StepDef[] = [
   {
-    says: /^Browser shows the (long|target) page$/,
+    says: /^Browser shows the (long|target|noise) page$/,
     run: async (w, which) => {
       const path = `/${which}`
       const field = w.page.locator('input[data-slot="input"]').first()
@@ -41,7 +41,9 @@ export const WHEEL_AND_POINTER: StepDef[] = [
           const d = canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
           return d[3] === 255
         }) as Promise<boolean>
-      await until('the page is drawn on the view', drawn, 20_000)
+      await until('the page is drawn on the view', drawn, 20_000).catch((error: Error) => {
+        throw new Error(`${error.message}; the engine: ${lately(w)}`)
+      })
       const view = await viewBox(w)
       await until("the page is laid out at the view's size", () => {
         const size = lastSaid(w, 'size')
