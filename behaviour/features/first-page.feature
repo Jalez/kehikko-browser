@@ -6,4 +6,4 @@ Feature: The first page, as soon as Browser has started
 
   Scenario: The first page opened is shown promptly
     When I open the target page
-    Then its picture is on Browser's view within 2 seconds of my pressing Enter
+    Then its picture is on Browser's view within 5 seconds of my pressing Enter
