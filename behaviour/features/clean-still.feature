@@ -8,5 +8,5 @@ Feature: A still page is shown clean
   @retina
   Scenario: On a Retina screen, a scrolled page that stops is shown where it was scrolled to
     Given Browser shows the noise page
-    When the wheel turns down 2 steps of 30 pixels, 10 a second
+    When the wheel turns down 4 steps of 30 pixels, 10 a second
     Then the noise where the page says it is scrolled to is drawn within 4 grey levels of the page's own, within 3 seconds

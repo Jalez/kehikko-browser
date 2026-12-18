@@ -26,14 +26,16 @@ export const CLEAN: StepDef[] = [
     says: /^the noise( where the page says it is scrolled to)? is drawn within (\d+) grey levels of the page's own, within (\d+) seconds$/,
     run: async (w, scrolled, levels, seconds) => {
       let seen = 255
+      let said = scrolled ? NaN : 0
       await until('the noise is drawn close to the page', async () => {
         const y = scrolled ? Number(lastSaid(w, 'scrolled')?.get('y') ?? NaN) : 0
         /* Not scrolled yet, or not said: nothing to check against. */
         if (!(y >= 0)) return false
+        said = y
         seen = (await w.page.evaluate(noiseError, y)) as number
         return seen <= Number(levels)
       }, Number(seconds) * 1000).catch((error: Error) => {
-        throw new Error(`${error.message}; it is ${seen.toFixed(1)} grey levels off on average; the engine said: ${lately(w, 6)}`)
+        throw new Error(`${error.message}; ${Number.isNaN(said) ? 'the page never said it scrolled' : `it is ${seen.toFixed(1)} grey levels off on average`}; the engine said: ${lately(w, 6)}`)
       })
     },
   },

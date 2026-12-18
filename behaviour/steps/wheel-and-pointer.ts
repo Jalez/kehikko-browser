@@ -41,7 +41,9 @@ export const WHEEL_AND_POINTER: StepDef[] = [
           const d = canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
           return d[3] === 255
         }) as Promise<boolean>
-      await until('the page is drawn on the view', drawn, 20_000)
+      await until('the page is drawn on the view', drawn, 20_000).catch((error: Error) => {
+        throw new Error(`${error.message}; the engine: ${lately(w)}`)
+      })
       const view = await viewBox(w)
       await until("the page is laid out at the view's size", () => {
         const size = lastSaid(w, 'size')
