@@ -45,14 +45,25 @@ export function Viewer({
         const ctx = c.getContext('2d')
         const scale = window.devicePixelRatio || 1
         const css = { width: c.clientWidth, height: c.clientHeight }
-        if (c.width !== Math.round(css.width * scale) || c.height !== Math.round(css.height * scale)) {
-          c.width = Math.round(css.width * scale)
-          c.height = Math.round(css.height * scale)
-        }
         const rect = fitFrame(frame, css)
         drawn.current = rect
         frameSize.current = { width: frame.width, height: frame.height }
-        if (ctx) {
+        /* The usual case, the frame filling the view: the canvas holds the frame's own pixels, drawn
+           as they are, and the compositor stretches it to the view. Rescaling every frame onto a
+           device-pixel canvas cost the page's main thread a full-size draw and clear for nothing. */
+        const pixels = image as { width?: number; height?: number }
+        const own = { width: pixels.width || frame.width, height: pixels.height || frame.height }
+        const fills = Math.abs(rect.width - css.width) < 1 && Math.abs(rect.height - css.height) < 1
+        const want = fills ? own : { width: Math.round(css.width * scale), height: Math.round(css.height * scale) }
+        if (c.width !== want.width || c.height !== want.height) {
+          c.width = want.width
+          c.height = want.height
+        }
+        if (!ctx) return
+        if (fills) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.drawImage(image, 0, 0)
+        } else {
           ctx.setTransform(scale, 0, 0, scale, 0, 0)
           ctx.clearRect(0, 0, css.width, css.height)
           ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height)

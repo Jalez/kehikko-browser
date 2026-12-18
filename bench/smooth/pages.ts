@@ -69,8 +69,10 @@ export const INIT = `(() => {
     if (canvas && canvas.width > 200 && canvas.height > 200) {
       let rgb = null
       if (m.probe) {
-        const s = devicePixelRatio || 1
-        const d = this.getImageData(Math.round(m.probe.x * s), Math.round(m.probe.y * s), 1, 1).data
+        /* The probe is in CSS pixels; the canvas may hold device pixels or the frame's own. */
+        const sx = canvas.width / (canvas.clientWidth || canvas.width)
+        const sy = canvas.height / (canvas.clientHeight || canvas.height)
+        const d = this.getImageData(Math.min(canvas.width - 1, Math.round(m.probe.x * sx)), Math.min(canvas.height - 1, Math.round(m.probe.y * sy)), 1, 1).data
         rgb = [d[0], d[1], d[2]]
       }
       m.draws.push({ t: performance.now(), rgb, w: args[0].width, h: args[0].height })

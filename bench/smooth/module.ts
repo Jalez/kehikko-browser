@@ -1,7 +1,8 @@
 import { startWorld, until, type World } from '../../behaviour/harness/module.ts'
-import { differs, near, p95, sleep, type Draw } from './numbers.ts'
+import { differs, median, near, p95, sleep, type Draw } from './numbers.ts'
 import { INIT, PAGES, ROUNDS, VIEW } from './pages.ts'
 import { others, tree } from './procs.ts'
+import { turnWheel } from './wheel.ts'
 
 /** The module measured: its page in a browser, as a person has it (`bench/smooth.ts`). */
 
@@ -12,7 +13,13 @@ export async function openIn(w: World, path: string): Promise<number> {
   const before = w.loads(path)
   await field.fill(w.site(path))
   await field.press('Enter')
-  await until(`${path} is loaded`, () => w.loads(path) > before, 20_000)
+  /* The first address of a cold run can go before the module's stream is up: asked once more. */
+  await until(`${path} is loaded`, () => w.loads(path) > before, 8_000).catch(async () => {
+    console.log(`${path} was not loaded within 8 s; asking again`)
+    await field.fill(w.site(path))
+    await field.press('Enter')
+    await until(`${path} is loaded`, () => w.loads(path) > before, 20_000)
+  })
   await until('Browser shows it', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
   if (path !== '/react') {
     await sleep(500)
@@ -151,7 +158,7 @@ async function inputsOf(w: World, box: Box) {
 }
 
 /** The wheel turning at 60 Hz, unprobed: frames drawn, gaps, socket bytes, processor, memory. */
-async function wheelScrollOf(w: World) {
+async function wheelScrollOf(w: World, box: Box) {
   await probe(w, null)
   await sleep(800)
   const counted = () => w.page.evaluate(() => { const m = (window as never as { __m: { bytes: number; frames: number } }).__m; return { bytes: m.bytes, frames: m.frames } }) as Promise<{ bytes: number; frames: number }>
@@ -160,10 +167,7 @@ async function wheelScrollOf(w: World) {
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
   const t0 = Date.now()
-  for (let i = 0; i < 180; i++) {
-    await w.page.mouse.wheel(0, 40)
-    await sleep(16)
-  }
+  const turned = await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 180, 40)
   await sleep(300)
   const seconds = (Date.now() - t0) / 1000
   const cpu1 = tree(w.pid).cpu
@@ -173,13 +177,40 @@ async function wheelScrollOf(w: World) {
   const gaps = scrolled.slice(1).map((one, i) => one.t - scrolled[i]!.t)
   const bytes = sent1.bytes - sent0.bytes
   const frames = sent1.frames - sent0.frames
+  /* Where frames go missing: cast by Chrome (the engine's trace), carried by the socket, drawn by the page. */
+  const during = traced(w).filter((one) => one.at >= t0 && one.at <= t0 + seconds * 1000)
+  const wheels = during.filter((one) => one.what === 'wheel').map((one) => Number(one.detail))
   return {
+    lost: {
+      castFps: during.filter((one) => one.what === 'frame').length / seconds,
+      socketFps: frames / seconds,
+      drawnFps: scrolled.length / seconds,
+      turnedPerSecond: turned.stepsPerSecond,
+      wheelsPerSecond: wheels.length / seconds,
+      wheelDispatchMedianMs: median(wheels),
+      wheelDispatchP95Ms: p95(wheels),
+    },
     window: { from: t0, seconds },
     scroll: { fps: scrolled.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
-    cpu: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* The wheel at 60 Hz: a trackpad's pace. */
+    cpuAt60: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* The wheel at 20 Hz: the load the processor budget was first set against. */
+    cpu: await processorAt20(w, box),
     memory: { module: tree(w.pid).rss, viewer: others(tree(w.pid).pids).rss },
     stream: { bytesPerSecond: bytes / seconds, framesPerSecond: frames / seconds, bytesPerFrame: bytes / Math.max(1, frames) },
   }
+}
+
+/** Processor time of the module and of its page while the wheel turns 20 steps a second for 3 s. */
+async function processorAt20(w: World, box: Box) {
+  await sleep(500)
+  const cpu0 = tree(w.pid).cpu
+  const viewer0 = others(tree(w.pid).pids).cpu
+  const t0 = Date.now()
+  await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 60, 40, 50)
+  await sleep(300)
+  const seconds = (Date.now() - t0) / 1000
+  return { module: (tree(w.pid).cpu - cpu0) / seconds, viewer: (others(tree(w.pid).pids).cpu - viewer0) / seconds }
 }
 
 /** The page scrolling itself at 60 frames a second: what the pipeline carries, whatever the input. */
@@ -200,11 +231,19 @@ async function selfScrollOf(w: World, box: Box) {
 async function pictureOf(w: World, box: Box) {
   await openIn(w, '/quality')
   await sleep(2_000)
-  const picture = (await w.page.evaluate(() => {
-    const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement
-    return { png: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
-  })) as { png: string; width: number; height: number }
+  /* The last frame the viewer drew, read before the copy below draws one of its own. */
   const last = (await draws(w)).at(-1)!
+  const picture = (await w.page.evaluate(() => {
+    /* The picture as the person sees it: the canvas stretched to the view's device pixels, as the compositor shows it. */
+    const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement
+    const shown = document.createElement('canvas')
+    shown.width = Math.round(canvas.clientWidth * devicePixelRatio)
+    shown.height = Math.round(canvas.clientHeight * devicePixelRatio)
+    const ctx = shown.getContext('2d')!
+    ctx.imageSmoothingQuality = 'low'
+    ctx.drawImage(canvas, 0, 0, shown.width, shown.height)
+    return { png: shown.toDataURL('image/png'), width: shown.width, height: shown.height }
+  })) as { png: string; width: number; height: number }
   const said = w.asked.filter((one) => one.startsWith('/size'))
   const laidOut = new URLSearchParams(said.at(-1)?.split('?')[1] ?? '')
   return {
@@ -224,7 +263,7 @@ export async function measureModule(scale: number) {
     const box = await viewerBox(w)
     const first = await firstPaintOf(w, box, scale)
     const inputs = await inputsOf(w, box)
-    const scrolling = await wheelScrollOf(w)
+    const scrolling = await wheelScrollOf(w, box)
     const auto = await selfScrollOf(w, box)
     const picture = await pictureOf(w, box)
     const { pageSaid, ...shown } = picture

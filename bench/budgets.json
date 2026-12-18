@@ -17,10 +17,10 @@
       "most": 50
     },
     "wheelScrollFps": {
-      "least": 15
+      "least": 45
     },
     "wheelScrollWorstGapMs": {
-      "most": 120
+      "most": 90
     },
     "selfScrollFps": {
       "least": 50
@@ -33,6 +33,9 @@
     },
     "frameToCanvas": {
       "least": 1.0
+    },
+    "processorCoresAt60": {
+      "most": 1.8
     }
   },
   "scale 2": {
@@ -43,31 +46,34 @@
       "most": 400
     },
     "clickMedianMs": {
-      "most": 35
+      "most": 30
     },
     "keyMedianMs": {
-      "most": 35
+      "most": 30
     },
     "wheelMedianMs": {
-      "most": 60
+      "most": 50
     },
     "wheelScrollFps": {
-      "least": 15
+      "least": 45
     },
     "wheelScrollWorstGapMs": {
-      "most": 120
+      "most": 90
     },
     "selfScrollFps": {
       "least": 50
     },
     "processorCores": {
-      "most": 1.0
+      "most": 0.8
     },
     "laidOutAtView": {
       "least": 1
     },
     "frameToCanvas": {
       "least": 0.5
+    },
+    "processorCoresAt60": {
+      "most": 1.8
     }
   }
 }

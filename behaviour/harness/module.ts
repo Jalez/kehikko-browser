@@ -79,6 +79,19 @@ export interface WorldOptions {
   init?: string
 }
 
+/* Says the size the page is laid out at, on load and on every resize (`/size?w=…`). */
+const SAYS_SIZE = `<script>(() => { const say = () => new Image().src = '/size?w=' + innerWidth + '&h=' + innerHeight + '&dpr=' + devicePixelRatio; addEventListener('load', say); addEventListener('resize', say) })()</script>`
+
+/** Pages every scenario's site has, besides a small page of its own at any other path. */
+const SITE_PAGES: Record<string, string> = {
+  /* Tall, and says how far it is scrolled once it stops (`/scrolled?y=…`). */
+  '/long': `<!doctype html><title>A long page</title><style>body{margin:0}div{height:100px;border-bottom:1px solid #ccc}</style>${'<div></div>'.repeat(400)}` +
+    `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => new Image().src = '/scrolled?y=' + Math.round(scrollY), 150) })</script>${SAYS_SIZE}`,
+  /* A target 100 pixels square at 200, 150, and where a click fell (`/clicked?x=…&y=…&on=…`). */
+  '/target': `<!doctype html><title>A target</title><style>body{margin:0}#target{position:absolute;left:200px;top:150px;width:100px;height:100px;background:#c00}</style><div id="target"></div>` +
+    `<script>addEventListener('click', (e) => new Image().src = '/clicked?x=' + e.clientX + '&y=' + e.clientY + '&on=' + (e.target.id || 'page'))</script>${SAYS_SIZE}`,
+}
+
 function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number>; asked: string[] }> {
   const loads = new Map<string, number>()
   const asked: string[] = []
@@ -91,8 +104,9 @@ function startSite(pages: Record<string, string>): Promise<{ server: Server; por
     /* A page of its own says the size it is laid out at, on load and on every resize (`/size?w=…`). */
     response.end(
       pages[path] ??
+        SITE_PAGES[path] ??
         `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>` +
-          `<script>(() => { const say = () => new Image().src = '/size?w=' + innerWidth + '&h=' + innerHeight + '&dpr=' + devicePixelRatio; addEventListener('load', say); addEventListener('resize', say) })()</script>`,
+          SAYS_SIZE,
     )
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads, asked })))
