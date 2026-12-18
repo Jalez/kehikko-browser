@@ -26,8 +26,16 @@ export const WHEEL_AND_POINTER: StepDef[] = [
       await field.press('Enter')
       await until(`the ${which} page is loaded in Browser`, () => w.loads(path) === 1, 20_000)
       await until('Browser offers to go back from the page it shows', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
-      /* Laid out at the view's size, so a point on the view is the same point on the page. */
-      await w.page.getByTestId('trouble').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
+      /* Shown: its picture is on the view and nothing covers it, so the pointer and the wheel reach it.
+         Laid out at the view's size, so a point on the view is the same point on the page. */
+      await w.page.getByTestId('trouble').waitFor({ state: 'detached', timeout: 20_000 }).catch(async () => {
+        throw new Error(`"${(await w.page.getByTestId('trouble').innerText()).trim()}" is still over the page`)
+      })
+      const view = await viewBox(w)
+      await until("the page is laid out at the view's size", () => {
+        const size = lastSaid(w, 'size')
+        return Number(size?.get('w')) === Math.round(view.width) && Number(size?.get('h')) === Math.round(view.height)
+      }, 10_000)
     },
   },
   {
