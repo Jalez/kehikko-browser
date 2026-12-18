@@ -2,6 +2,7 @@ import { startWorld, until, type World } from '../../behaviour/harness/module.ts
 import { differs, median, near, p95, sleep, type Draw } from './numbers.ts'
 import { INIT, PAGES, ROUNDS, VIEW } from './pages.ts'
 import { others, tree } from './procs.ts'
+import { turnWheel } from './wheel.ts'
 
 /** The module measured: its page in a browser, as a person has it (`bench/smooth.ts`). */
 
@@ -151,7 +152,7 @@ async function inputsOf(w: World, box: Box) {
 }
 
 /** The wheel turning at 60 Hz, unprobed: frames drawn, gaps, socket bytes, processor, memory. */
-async function wheelScrollOf(w: World) {
+async function wheelScrollOf(w: World, box: Box) {
   await probe(w, null)
   await sleep(800)
   const counted = () => w.page.evaluate(() => { const m = (window as never as { __m: { bytes: number; frames: number } }).__m; return { bytes: m.bytes, frames: m.frames } }) as Promise<{ bytes: number; frames: number }>
@@ -160,10 +161,7 @@ async function wheelScrollOf(w: World) {
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
   const t0 = Date.now()
-  for (let i = 0; i < 180; i++) {
-    await w.page.mouse.wheel(0, 40)
-    await sleep(16)
-  }
+  const turned = await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 180, 40)
   await sleep(300)
   const seconds = (Date.now() - t0) / 1000
   const cpu1 = tree(w.pid).cpu
@@ -181,6 +179,7 @@ async function wheelScrollOf(w: World) {
       castFps: during.filter((one) => one.what === 'frame').length / seconds,
       socketFps: frames / seconds,
       drawnFps: scrolled.length / seconds,
+      turnedPerSecond: turned.stepsPerSecond,
       wheelsPerSecond: wheels.length / seconds,
       wheelDispatchMedianMs: median(wheels),
       wheelDispatchP95Ms: p95(wheels),
@@ -235,7 +234,7 @@ export async function measureModule(scale: number) {
     const box = await viewerBox(w)
     const first = await firstPaintOf(w, box, scale)
     const inputs = await inputsOf(w, box)
-    const scrolling = await wheelScrollOf(w)
+    const scrolling = await wheelScrollOf(w, box)
     const auto = await selfScrollOf(w, box)
     const picture = await pictureOf(w, box)
     const { pageSaid, ...shown } = picture

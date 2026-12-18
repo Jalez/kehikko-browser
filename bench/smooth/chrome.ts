@@ -4,6 +4,7 @@ import { findExecutable } from '../../browser/chrome.ts'
 import { p95, sleep } from './numbers.ts'
 import { others } from './procs.ts'
 import { REF_INIT, ROUNDS, VIEW } from './pages.ts'
+import { turnWheel } from './wheel.ts'
 
 /* ---------------- Chrome alone. ---------------- */
 
@@ -37,10 +38,7 @@ export async function measureChrome(scale: number, site: (path: string) => strin
     const framesBefore = (await page.evaluate(() => (window as never as { __r: { frames: number[] } }).__r.frames.length)) as number
     const cpu0 = others([]).cpu
     const t0 = Date.now()
-    for (let i = 0; i < 180; i++) {
-      await page.mouse.wheel(0, 40)
-      await sleep(16)
-    }
+    const turned = await turnWheel(page, { x: VIEW.width / 2, y: VIEW.height / 2 }, 180, 40)
     await sleep(300)
     const seconds = (Date.now() - t0) / 1000
     const cpu1 = others([]).cpu
@@ -63,7 +61,7 @@ export async function measureChrome(scale: number, site: (path: string) => strin
       click: lat.slice(0, ROUNDS),
       key: lat.slice(ROUNDS, ROUNDS * 2),
       wheel,
-      scroll: { fps: frames.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
+      scroll: { fps: frames.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds, turnedPerSecond: turned.stepsPerSecond },
       cpu: cpu1 - cpu0 > 0 ? (cpu1 - cpu0) / seconds : 0,
       memory,
       auto,
