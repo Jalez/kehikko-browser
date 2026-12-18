@@ -21,6 +21,14 @@ scratch profile and launch secret (`behaviour/harness/module.ts`), a loopback si
 module's page in a headless browser. A sentence no step matches fails. The `real browser` workflow runs them.
 `BEHAVIOUR_DEBUG=1` prints what the page and its server say to each other. Add no new `*.test.ts(x)`.
 
+## Smoothness
+
+`bench/smooth.ts` measures Browser against Chrome showing the same pages: first paint, input to paint, frames while
+scrolling, processor, socket bytes, sharpness at 1× and 2×. It runs on CI only (`smoothness` workflow), never on a
+person's machine, and on a pull request it measures the base too. `bench/budgets.ts` enforces `bench/budgets.json` on the Linux runner. A
+budget may only tighten: lower a `most`, raise a `least`, never the other way. The findings and the plan are in
+`bench/smoothness.md`. `KEHIKOT_BROWSER_TRACE=1` makes the engine log when each step of showing a page happened.
+
 ## Releasing
 
 Kehikot installs and updates this module from its GitHub releases, not from `main`.

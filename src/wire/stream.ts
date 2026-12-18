@@ -102,12 +102,14 @@ export class Stream {
   private closed = false
   private retry: ReturnType<typeof setTimeout> | null = null
   private size = { width: 1280, height: 800, scale: 1 }
+  /* The viewer said its size (`resize`): what `start` is given is only a default, and never goes over it. */
+  private sized = false
   private hidden = false
 
   constructor(private readonly events: StreamEvents) {}
 
   start(size: { width: number; height: number; scale: number }): void {
-    this.size = size
+    if (!this.sized) this.size = size
     this.closed = false
     this.connect()
   }
@@ -222,6 +224,7 @@ export class Stream {
 
   resize(size: { width: number; height: number; scale: number }): void {
     this.size = size
+    this.sized = true
     this.send({ t: 'size', ...size })
   }
 

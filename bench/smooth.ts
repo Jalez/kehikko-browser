@@ -1,0 +1,109 @@
+#!/usr/bin/env bun
+/**
+ * How smooth and how sharp Browser is, against Chrome showing the same pages itself.
+ *
+ *     bun bench/smooth.ts [--scale 1,2] [--json out.json]
+ *
+ * Runs on CI (`.github/workflows/smoothness.yml`), never on a person's machine: it starts the real module
+ * (`behaviour/harness/module.ts`), its own Chrome on a scratch profile, and a headless browser for its page.
+ *
+ * For each device pixel ratio (1, and 2 as a Retina screen), on pages served on loopback:
+ * - first paint: Enter in the address field to the first frame of the page drawn, against Chrome's own
+ *   first contentful paint of the same page;
+ * - input to paint, for a click, a key and a wheel step: the input event in the module's page to the first
+ *   frame drawn that shows its effect, against Chrome's event to the next frame that shows it;
+ * - scrolling: frames drawn per second, and the longest gap between two, while the wheel turns at 60 Hz;
+ *   bytes per second on the socket; processor time of the module (server and its Chrome) and of the
+ *   browser showing its page, against Chrome scrolling the same page itself;
+ * - memory: resident size of the module's processes, and of Chrome alone with the same page;
+ * - sharpness: the picture as drawn on the module's canvas, against Chrome's own screenshot of the page at
+ *   the same size and ratio: PSNR, and the edge energy of each (a blurred picture has less).
+ *
+ * The module's page is measured from inside it: `drawImage` on the viewer's canvas is wrapped to note when
+ * each frame is drawn and, only while a latency is measured, the colour under a probe point.
+ */
+import { writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+
+import { compare, measureChrome } from './smooth/chrome.ts'
+import { measureModule } from './smooth/module.ts'
+import { median, p95 } from './smooth/numbers.ts'
+import { PAGES, VIEW } from './smooth/pages.ts'
+
+/* The module says when it heard, loaded, cast and told each step (`trace` in browser/engine.ts). */
+process.env.KEHIKOT_BROWSER_TRACE = '1'
+
+/* ---------------- The run. ---------------- */
+
+const args = process.argv.slice(2)
+const flag = (name: string) => {
+  const at = args.indexOf(name)
+  return at >= 0 ? args[at + 1] : undefined
+}
+const scales = (flag('--scale') ?? '1,2').split(',').map(Number)
+const results: Record<string, unknown> = { platform: process.platform, at: new Date().toISOString() }
+const rows: string[] = []
+const ms = (n: number) => (Number.isFinite(n) ? `${Math.round(n)} ms` : '—')
+const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
+
+for (const scale of scales) {
+  let module: Awaited<ReturnType<typeof measureModule>>
+  try {
+    module = await measureModule(scale)
+  } catch (error) {
+    rows.push(`### Device pixel ratio ${scale}`, '', `Browser could not be measured: ${String(error instanceof Error ? error.message : error).split('\n')[0]}`, '')
+    results[`scale ${scale}`] = { error: String(error) }
+    continue
+  }
+  /* Chrome alone, on the same pages served the same way. */
+  const server = createServer((request, response) => {
+    const path = (request.url ?? '/').split('?')[0]!
+    response.writeHead(PAGES[path] ? 200 : 404, { 'content-type': 'text/html', 'cache-control': 'no-store' })
+    response.end(PAGES[path] ?? '')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const chrome = await measureChrome(scale, (path) => `http://127.0.0.1:${port}${path}`)
+  server.close()
+  const sharp = await compare(module.picture.png, chrome.png)
+  const row = {
+    scale,
+    /* Everything but the picture itself. */
+    module: { ...module, picture: { ...module.picture, png: undefined } },
+    chrome: { ...chrome, png: undefined },
+    sharp,
+  }
+  results[`scale ${scale}`] = row
+  rows.push(
+    `### Device pixel ratio ${scale}`,
+    '',
+    '| | Browser | Chrome itself |',
+    '|---|---|---|',
+    `| First paint | ${ms(module.firstPaint)} | ${ms(chrome.firstPaint)} |`,
+    `| "Opening…" cover lifted after | ${ms(module.uncovered.after)}${module.uncovered.needed === 'nothing' ? '' : ` (needed ${module.uncovered.needed})`} | — |`,
+    `| First paint, step by step from Enter | heard ${ms(module.timeline.heard)}, loaded ${ms(module.timeline.loaded)}, first frame ${ms(module.timeline.firstFrame)}, state ${ms(module.timeline.state)}, drawn ${ms(module.timeline.drawn)}, uncovered ${ms(module.timeline.lifted)} | — |`,
+    `| Click to paint, median / p95 | ${ms(median(module.click))} / ${ms(p95(module.click))} | ${ms(median(chrome.click))} / ${ms(p95(chrome.click))} |`,
+    `| Key to paint, median / p95 | ${ms(median(module.key))} / ${ms(p95(module.key))} | ${ms(median(chrome.key))} / ${ms(p95(chrome.key))} |`,
+    `| Wheel to paint, median / p95 | ${ms(median(module.wheel))} / ${ms(p95(module.wheel))} | ${ms(median(chrome.wheel))} / ${ms(p95(chrome.wheel))} |`,
+    `| Frames per second, page scrolling itself at 60 | ${module.auto.fps.toFixed(1)} (longest gap ${ms(module.auto.worstGap)}) | ${chrome.auto.fps.toFixed(1)} (longest gap ${ms(chrome.auto.worstGap)}) |`,
+    `| Frames per second while scrolling | ${module.scroll.fps.toFixed(1)} | ${chrome.scroll.fps.toFixed(1)} |`,
+    `| Longest gap / p95 gap while scrolling | ${ms(module.scroll.worstGap)} / ${ms(module.scroll.p95Gap)} | ${ms(chrome.scroll.worstGap)} / ${ms(chrome.scroll.p95Gap)} |`,
+    `| Processor while scrolling (cores) | module ${module.cpu.module.toFixed(2)} + its page ${module.cpu.viewer.toFixed(2)} | ${chrome.cpu.toFixed(2)} |`,
+    `| Socket while scrolling | ${(module.stream.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s, ${module.stream.framesPerSecond.toFixed(1)} frames/s, ${Math.round(module.stream.bytesPerFrame / 1024)} KB a frame | — |`,
+    `| Memory | module ${mb(module.memory.module)} + its page ${mb(module.memory.viewer)} | ${mb(chrome.memory)} |`,
+    `| Laid out at the view's size | ${module.picture.laidOutAtView ? 'yes' : 'no'} | yes |`,
+    `| Frame size / canvas pixels | ${module.picture.frameWidth}×${module.picture.frameHeight} / ${module.picture.width}×${module.picture.height} | — |`,
+    `| Size the shown page says it has | ${[...new Set(module.pageSaid.map((one) => decodeURIComponent(one)))].slice(-3).join(', ')} | ${VIEW.width}×${VIEW.height} at ${scale} |`,
+    `| Sharpness: PSNR against Chrome | ${sharp.psnr.toFixed(1)} dB | — |`,
+    `| Edge energy (more is sharper) | ${sharp.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+    '',
+  )
+}
+
+const table = [`## Browser against Chrome itself (${process.platform})`, '', ...rows].join('\n')
+console.log(table)
+console.log(JSON.stringify(results, null, 2))
+const json = flag('--json')
+if (json) writeFileSync(json, JSON.stringify(results, null, 2))
+if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`, { flag: 'a' })
+process.exit(0)

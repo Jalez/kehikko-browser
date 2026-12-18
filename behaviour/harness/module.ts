@@ -27,8 +27,14 @@ export interface World {
   site(path: string): string
   /** How many times a page of the site was loaded. */
   loads(path: string): number
+  /** Every address the site was asked for, query included, in order. */
+  asked: string[]
   /** Whatever the scenario keeps between its steps. */
   kept: Map<string, unknown>
+  /** What the module has written to its output so far. */
+  said(): string
+  /** The module's own process: the server, and the Chrome it starts under it. */
+  pid: number
   /** What went wrong behind the scenario: errors in the module's page. */
   problems(): string[]
   end(): Promise<void>
@@ -62,16 +68,34 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms: num
 }
 export { until }
 
-function startSite(): Promise<{ server: Server; port: number; loads: Map<string, number> }> {
+export interface WorldOptions {
+  /** The module page's device pixel ratio: 2 is a Retina screen. */
+  scale?: number
+  /** The module page's size in CSS pixels. */
+  viewport?: { width: number; height: number }
+  /** Pages of the site by path, served as written; any other path is a small page of its own. */
+  pages?: Record<string, string>
+  /** A script run in the module's page before its own. */
+  init?: string
+}
+
+function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number>; asked: string[] }> {
   const loads = new Map<string, number>()
+  const asked: string[] = []
   const server = createServer((request, response) => {
+    asked.push(request.url ?? '/')
     const path = (request.url ?? '/').split('?')[0]!
     if (path === '/favicon.ico') return void response.writeHead(404).end()
     loads.set(path, (loads.get(path) ?? 0) + 1)
     response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
-    response.end(`<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
+    /* A page of its own says the size it is laid out at, on load and on every resize (`/size?w=…`). */
+    response.end(
+      pages[path] ??
+        `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>` +
+          `<script>(() => { const say = () => new Image().src = '/size?w=' + innerWidth + '&h=' + innerHeight + '&dpr=' + devicePixelRatio; addEventListener('load', say); addEventListener('resize', say) })()</script>`,
+    )
   })
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads })))
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads, asked })))
 }
 
 function startModule(port: number, scratch: string): ChildProcess {
@@ -86,13 +110,14 @@ function startModule(port: number, scratch: string): ChildProcess {
     KEHIKOT_MODULES_DIR: join(scratch, 'modules'),
     KEHIKOT_FRAME_DB: join(scratch, 'frame.sqlite'),
     KEHIKOT_LOGS_DIR: join(scratch, 'logs'),
+    ...(process.env.KEHIKOT_BROWSER_TRACE === '1' ? { KEHIKOT_BROWSER_TRACE: '1' } : {}),
   })
   return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
-export async function startWorld(): Promise<World> {
+export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const scratch = mkdtempSync(join(tmpdir(), 'kehikko-browser-behaviour-'))
-  const site = await startSite()
+  const site = await startSite(options.pages ?? {})
   const port = await freePort()
   const module = startModule(port, scratch)
   const said: string[] = []
@@ -121,9 +146,15 @@ export async function startWorld(): Promise<World> {
     })
     const executable = findExecutable()
     if (!executable) throw new Error('No Chrome or Chromium on this machine: `bunx playwright-core install chromium`.')
-    browser = await chromium.launch({ executablePath: executable.path, headless: true })
+    /* sRGB, as the module's own Chrome renders: colours read off the canvas are the page's on every system. */
+    browser = await chromium.launch({ executablePath: executable.path, headless: true, args: ['--force-color-profile=srgb'] })
     /* The page as the host's frame gets it: opened with the launch, so its ticket is printed into it. */
-    const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, extraHTTPHeaders: { authorization: `Bearer ${SECRET}` } })
+    const page = await browser.newPage({
+      viewport: options.viewport ?? { width: 1000, height: 700 },
+      deviceScaleFactor: options.scale ?? 1,
+      extraHTTPHeaders: { authorization: `Bearer ${SECRET}` },
+    })
+    if (options.init) await page.addInitScript(options.init)
     page.on('pageerror', (error) => problems.push(`the module's page: ${error.message}`))
     /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
     if (process.env.BEHAVIOUR_DEBUG === '1')
@@ -142,7 +173,10 @@ export async function startWorld(): Promise<World> {
       page,
       site: (path) => `http://127.0.0.1:${site.port}${path}`,
       loads: (path) => site.loads.get(path) ?? 0,
+      asked: site.asked,
       kept: new Map(),
+      pid: module.pid ?? 0,
+      said: () => said.join(''),
       problems: () => problems.splice(0),
       end,
     }
