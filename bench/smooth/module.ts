@@ -210,7 +210,6 @@ async function processorAt20(w: World, box: Box) {
   await sleep(500)
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
-  const kinds0 = byKind(w.pid)
   const t0 = Date.now()
   await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 60, 40, 50)
   await sleep(300)
