@@ -2,8 +2,9 @@ import type { CDPSession } from 'playwright-core'
 
 import type { Frame } from './engine.ts'
 
-/** How long the page must stay still before its picture is taken again at the screen's own pixels. */
-export const STILL_MS = 300
+/** How long the page must stay still before its picture is taken again at the screen's own pixels: longer than the
+    gap between a person's clicks or keys in a burst, so quick work never waits on a screenshot. */
+export const STILL_MS = 500
 /** A cast frame this soon after a sharp picture, with no input between, is the screenshot's own repaint. */
 export const ECHO_MS = 150
 /** Longest a screenshot may hold back what is cast while it is taken; a slower one is dropped. */
