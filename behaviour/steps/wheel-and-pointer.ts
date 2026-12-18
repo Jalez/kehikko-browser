@@ -31,6 +31,15 @@ export const WHEEL_AND_POINTER: StepDef[] = [
       await w.page.getByTestId('trouble').waitFor({ state: 'detached', timeout: 20_000 }).catch(async () => {
         throw new Error(`"${(await w.page.getByTestId('trouble').innerText()).trim()}" is still over the page`)
       })
+      /* Drawn: the view's canvas holds a picture (the viewer takes no pointer before its first frame). */
+      const drawn = () =>
+        w.page.evaluate(() => {
+          const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement | null
+          if (!canvas || (canvas.width === 300 && canvas.height === 150)) return false
+          const d = canvas.getContext('2d')!.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data
+          return d[3] === 255
+        }) as Promise<boolean>
+      await until('the page is drawn on the view', drawn, 20_000)
       const view = await viewBox(w)
       await until("the page is laid out at the view's size", () => {
         const size = lastSaid(w, 'size')
