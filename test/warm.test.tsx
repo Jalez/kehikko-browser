@@ -40,6 +40,7 @@ function engine(kept: Set<string>) {
       },
       resize: () => {},
       shown: () => {},
+      setSharp: () => {},
     } as unknown as Stream
   }
   return { sent, make, events: () => events }

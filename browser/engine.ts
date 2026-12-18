@@ -16,6 +16,7 @@ import type { CdpMux } from './cdp-mux.ts'
 import { CdpProxy } from './cdp-proxy.ts'
 import { Keeper, type Notice, type PageOps, type Revalidated } from './keep.ts'
 import { MachineReading } from './pressure.ts'
+import { Sharpener } from './sharp.ts'
 import { keepSettingsFor } from '../settings.ts'
 
 /**
@@ -242,6 +243,9 @@ export class Engine {
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
   /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
   private newestFrame: Frame | null = null
+  /** View › Sharp text (`setSharp`): off unless the page says so. */
+  private sharpOn = false
+  private sharp: Sharpener | null = null
   private frameSinceCommit = false
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   /** Viewers whose page is hidden (`kehikot.visible`): told the page's news, sent no frames. */
@@ -577,18 +581,24 @@ export class Engine {
     if (!context) return
     const session = await context.newCDPSession(page)
     this.session = session
+    /* What is shown: each cast frame, and once the page is still, the same picture at the screen's own pixels. */
+    this.sharp?.stop()
+    const sharp = new Sharpener(session, () => (this.sharpOn ? this.size.scale : 1), (frame) => {
+      if (session !== this.session) return
+      this.newestFrame = frame
+      this.frameSinceCommit = true
+      for (const one of this.listeners) one.frame?.(frame)
+    }, (what) => this.trace(what))
+    this.sharp = sharp
     session.on('Page.screencastFrame', (event: { data: string; sessionId: number; metadata: { deviceWidth?: number; deviceHeight?: number } }) => {
       void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
       if (session !== this.session) return
       this.trace(`frame ${event.data.length}`)
-      const frame: Frame = {
+      sharp.cast({
         data: event.data,
         width: Math.round(event.metadata.deviceWidth ?? this.size.width),
         height: Math.round(event.metadata.deviceHeight ?? this.size.height),
-      }
-      this.newestFrame = frame
-      this.frameSinceCommit = true
-      for (const one of this.listeners) one.frame?.(frame)
+      })
     })
     await this.applySize(session)
     /* The cast session holds the page now: what held it frozen, or loaded it out of sight, lets go. */
@@ -628,6 +638,7 @@ export class Engine {
         .catch(() => {})
     } else if (this.casting) {
       this.casting = false
+      this.sharp?.stop()
       await session.send('Page.stopScreencast').catch(() => {})
     }
   }
@@ -715,6 +726,18 @@ export class Engine {
   }
 
   /** The viewport a viewer asks for: its canvas in CSS pixels and its device pixel ratio. */
+  /**
+   * View › Sharp text, said by the page. On, a still page on a Retina screen is taken again at the screen's
+   * own pixels (`sharp.ts`); off, the page is shown as Chrome casts it. Off by default: after one such
+   * picture Chrome's drawing costs more while scrolling (`bench/smoothness.md`).
+   */
+  setSharp(on: boolean): void {
+    if (this.sharpOn === on) return
+    this.sharpOn = on
+    if (on) this.sharp?.input()
+    else this.sharp?.plain()
+  }
+
   async resize(box: Size, scale: number): Promise<void> {
     const size = viewportFor(box)
     const s = Number.isFinite(scale) ? Math.min(3, Math.max(1, scale)) : 1
@@ -729,6 +752,7 @@ export class Engine {
   }
 
   async mouse(event: { type: string; x: number; y: number; button: string; buttons: number; clickCount: number; modifiers: number }): Promise<void> {
+    this.sharp?.input()
     const type = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.type]
     if (!type || !this.session) return
     await this.session
@@ -745,6 +769,7 @@ export class Engine {
   }
 
   async wheel(event: { x: number; y: number; dx: number; dy: number; modifiers: number }): Promise<void> {
+    this.sharp?.input()
     if (!this.session) return
     const clamp = (n: number) => Math.max(-5000, Math.min(5000, Number(n) || 0))
     const started = Date.now()
@@ -762,6 +787,7 @@ export class Engine {
   }
 
   async key(event: KeyIn): Promise<void> {
+    this.sharp?.input()
     const params = keyEventParams(event)
     if (!params || !this.session) return
     await this.session.send('Input.dispatchKeyEvent', params as never).catch(() => {})
@@ -769,6 +795,7 @@ export class Engine {
 
   /** Text pasted on the module's page, typed into whatever has focus in the browser. */
   async insertText(text: string): Promise<void> {
+    this.sharp?.input()
     if (!this.session || typeof text !== 'string' || !text) return
     await this.session.send('Input.insertText', { text: text.slice(0, 100_000) }).catch(() => {})
   }

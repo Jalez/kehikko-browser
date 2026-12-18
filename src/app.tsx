@@ -37,6 +37,7 @@ const isView = (value: unknown): value is View => VIEWS.some((one) => one.id ===
  * - Run › Save this address: saved under its title; renamed in the page. Not here when the host
  *   draws the footer: Save address sits there, beside the address it saves (never in both rows).
  * - View › Follow picked issues, and the pinned button that stops or resumes it.
+ * - View › Sharp text on Retina screens: off unless turned on (`engine.setSharp`). Agents may press it.
  * - Run › Playwright endpoint…: the info view. An agent is sent to `cdp_endpoint`.
  * - Run › Edit saved addresses…: the page's list, to rename and remove.
  * - View › Show: the page, the Console, the Walkthroughs, Before and after. Agents may press it
@@ -51,11 +52,14 @@ export function headerItems({
   view = 'browser',
   saveInFooter = false,
   asIs = null,
+  sharp = false,
 }: {
   saved: readonly Saved[]
   follow: boolean
   canSave: boolean
   view?: View
+  /** View › Sharp text: on a Retina screen, a still page at the screen's own pixels. */
+  sharp?: boolean
   /** The host draws the footer, and Save address sits there beside the address it saves: not here too. */
   saveInFooter?: boolean
   /** Whether the page on screen is never refreshed by itself; `null` when no page is kept for a place (no toggle). */
@@ -73,6 +77,9 @@ export function headerItems({
   }
   items.push(
     { kind: 'toggle', id: 'follow', label: 'Follow picked issues', checked: follow, agents: true },
+    /* Off unless turned on: each still page is then taken again at the screen's own pixels, which costs
+       Chrome's drawing more while scrolling afterwards (`bench/smoothness.md`). */
+    { kind: 'toggle', id: 'sharp', label: 'Sharp text on Retina screens', checked: sharp, agents: true },
     {
       kind: 'run',
       id: 'pin',
@@ -447,6 +454,8 @@ export function Browser({
   /* ---------------- Following picks. ---------------- */
   const follow = host.kept?.follow ?? true
   const setFollow = useCallback((on: boolean) => host.remember({ ...(host.read().kept ?? {}), follow: on }), [host])
+  const sharp = host.kept?.sharp === true
+  const setSharp = useCallback((on: boolean) => host.remember({ ...(host.read().kept ?? {}), sharp: on }), [host])
   const selection = host.selection.join(' ')
   const lastSelection = useRef<string | null>(null)
   const waiting = useRef<string | null>(null)
@@ -699,6 +708,10 @@ export function Browser({
         setFollow(value)
         return
       }
+      if (item === 'sharp') {
+        setSharp(typeof value === 'boolean' ? value : !sharp)
+        return
+      }
       if (item === 'pin') {
         setFollow(!follow)
         return
@@ -760,7 +773,7 @@ export function Browser({
       }
       return `Browser has nothing called "${item}" to press.`
     },
-    [asIs, follow, go, openDevtools, saveHere, saved, setFollow, setOpening, stream],
+    [asIs, follow, go, openDevtools, saveHere, saved, setFollow, setOpening, setSharp, sharp, stream],
   )
   if (pressRef) pressRef.current = press
 
@@ -784,9 +797,10 @@ export function Browser({
   const drawsFooter = hosted && host.drawsFooter === true
   const kept = hosted && Boolean(placeId) && /^https?:/.test(page.url)
   const items = useMemo(
-    () => headerItems({ saved, follow, canSave, view, saveInFooter: drawsFooter, asIs: kept ? asIs : null }),
-    [saved, follow, canSave, view, drawsFooter, kept, asIs],
+    () => headerItems({ saved, follow, canSave, view, saveInFooter: drawsFooter, asIs: kept ? asIs : null, sharp }),
+    [saved, follow, canSave, view, drawsFooter, kept, asIs, sharp],
   )
+  useEffect(() => stream.setSharp(sharp), [stream, sharp])
   const { header } = host
   useEffect(() => header(items), [header, items])
 

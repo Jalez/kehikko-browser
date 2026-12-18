@@ -33,7 +33,9 @@ interface Row {
     auto?: { fps: number }
     cpu?: { module: number; viewer: number }
     cpuAt60?: { module: number; viewer: number }
-    picture?: { frameToCanvas?: number; laidOutAtView?: boolean }
+    picture?: { frameToCanvas?: number; laidOutAtView?: boolean; sharpWhileStill?: number }
+    /** The same with View › Sharp text on (Retina only). */
+    withSharp?: { picture?: { frameToCanvas?: number; sharpWhileStill?: number }; cpuAt60?: { module: number; viewer: number } } | null
   }
 }
 type Results = Record<string, Row | string | undefined> & { platform?: string }
@@ -66,6 +68,10 @@ function numbers(row: Row | undefined): Record<string, number | undefined> {
     processorCoresAt60: (m.cpuAt60?.module ?? NaN) + (m.cpuAt60?.viewer ?? NaN),
     frameToCanvas: m.picture?.frameToCanvas ?? NaN,
     laidOutAtView: m.picture?.laidOutAtView ? 1 : 0,
+    sharpWhileStill: m.picture?.sharpWhileStill ?? NaN,
+    sharpTextFrameToCanvas: m.withSharp?.picture?.frameToCanvas,
+    sharpTextWhileStill: m.withSharp?.picture?.sharpWhileStill,
+    sharpTextProcessorCoresAt60: m.withSharp?.cpuAt60 ? m.withSharp.cpuAt60.module + m.withSharp.cpuAt60.viewer : undefined,
   }
 }
 

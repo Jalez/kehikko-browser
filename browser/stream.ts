@@ -353,6 +353,8 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
         const placed = await engine.place(key, typeof m.projectPath === 'string' ? m.projectPath : null)
         return send({ t: 'placed', key, ...placed })
       }
+      case 'sharp':
+        return engine.setSharp(m.on === true)
       case 'as-is': {
         const key = typeof m.key === 'string' ? m.key : ''
         if (!key) return

@@ -42,6 +42,7 @@ function fakeStream({ connected = true, up = () => true }: { connected?: boolean
       },
       resize: () => {},
       shown: () => {},
+      setSharp: () => {},
     } as unknown as Stream
   }
   return { make, events: () => events, gos: () => sent.filter((m) => m.t === 'go').map((m) => m.url) }

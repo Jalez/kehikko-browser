@@ -27,6 +27,7 @@ function fakeStream() {
       },
       resize: () => {},
       shown: () => {},
+      setSharp: () => {},
     } as unknown as Stream
   }
   return { sent, make, events: () => events }

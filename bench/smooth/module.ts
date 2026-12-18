@@ -1,7 +1,7 @@
 import { startWorld, until, type World } from '../../behaviour/harness/module.ts'
 import { differs, median, near, p95, sleep, type Draw } from './numbers.ts'
 import { INIT, PAGES, ROUNDS, VIEW } from './pages.ts'
-import { others, tree } from './procs.ts'
+import { byKind, others, tree } from './procs.ts'
 import { turnWheel } from './wheel.ts'
 
 /** The module measured: its page in a browser, as a person has it (`bench/smooth.ts`). */
@@ -185,12 +185,14 @@ async function wheelScrollOf(w: World, box: Box) {
   const drawsBefore = (await draws(w)).length
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
+  const kinds0 = byKind(w.pid)
   const t0 = Date.now()
   const turned = await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 180, 40)
   await sleep(300)
   const seconds = (Date.now() - t0) / 1000
   const cpu1 = tree(w.pid).cpu
   const viewer1 = others(tree(w.pid).pids).cpu
+  const kinds1 = byKind(w.pid)
   const sent1 = await counted()
   const scrolled = (await draws(w)).slice(drawsBefore)
   const gaps = scrolled.slice(1).map((one, i) => one.t - scrolled[i]!.t)
@@ -213,6 +215,8 @@ async function wheelScrollOf(w: World, box: Box) {
     scroll: { fps: scrolled.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
     /* The wheel at 60 Hz: a trackpad's pace. */
     cpuAt60: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* Where the module's share goes: its own process, Chrome's browser, renderer, GPU and the rest. */
+    cpuAt60ByKind: Object.fromEntries(Object.keys(kinds1).map((kind) => [kind, ((kinds1[kind] ?? 0) - (kinds0[kind] ?? 0)) / seconds])),
     /* The wheel at 20 Hz: the load the processor budget was first set against. */
     cpu: await processorAt20(w, box),
     memory: { module: tree(w.pid).rss, viewer: others(tree(w.pid).pids).rss },
@@ -249,7 +253,13 @@ async function selfScrollOf(w: World, box: Box) {
 /** The canvas as drawn, the frame's size against the canvas's own pixels, and whether the page is laid out at the view's size. */
 async function pictureOf(w: World, box: Box) {
   await openIn(w, '/quality')
+  await sleep(1_000)
+  /* Still for 2 s: sharp pictures taken in that time (one at most; more would be a loop). */
+  const stillFrom = Date.now()
   await sleep(2_000)
+  const sharpWhileStill = traced(w).filter((one) => one.what === 'sharp' && one.at >= stillFrom).length
+  /* How long each sharp picture took to take, over the whole run. */
+  const sharpTakes = traced(w).filter((one) => one.what === 'sharp').map((one) => Number(one.detail))
   /* The last frame the viewer drew, read before the copy below draws one of its own. */
   const last = (await draws(w)).at(-1)!
   const picture = (await w.page.evaluate(() => {
@@ -271,9 +281,34 @@ async function pictureOf(w: World, box: Box) {
     frameHeight: last.h,
     /* Frame pixels for each canvas pixel, at most 1: 0.5 is a half-resolution picture. */
     frameToCanvas: Math.min(1, last.w / picture.width),
+    sharpWhileStill,
+    sharpTakenMedianMs: median(sharpTakes),
+    sharpTaken: sharpTakes.length,
     laidOutAtView: Number(laidOut.get('w')) === Math.round(box.width) && Number(laidOut.get('h')) === Math.round(box.height),
     pageSaid: said,
   }
+}
+
+/** View › Sharp text, turned on as a person would: the module's own header menu, then the toggle. */
+async function turnSharpOn(w: World): Promise<boolean> {
+  await w.page.locator('button[aria-label^="Menu"]').first().click()
+  const toggle = w.page.locator('[data-item="sharp"]')
+  /* A Browser from before the toggle (the base, measured with this bench) has none: nothing to measure. */
+  const there = (await toggle.count()) > 0
+  if (there) await toggle.click()
+  await w.page.keyboard.press('Escape').catch(() => {})
+  return there
+}
+
+/** The same measures again with Sharp text on (Retina only): the picture when still, and the wheel at 60 Hz
+    on the long page once a sharp picture of it has been taken, which is where its cost shows. */
+async function withSharpOf(w: World, box: Box) {
+  if (!(await turnSharpOn(w))) return null
+  const { pageSaid: _, ...picture } = await pictureOf(w, box)
+  await openIn(w, '/long')
+  await sleep(1_500)
+  const scrolling = await wheelScrollOf(w, box)
+  return { picture, cpuAt60: scrolling.cpuAt60, cpuAt60ByKind: scrolling.cpuAt60ByKind, scroll: scrolling.scroll }
 }
 
 export async function measureModule(scale: number) {
@@ -288,7 +323,8 @@ export async function measureModule(scale: number) {
     /* Last: it leaves a short page open, and every measure above wants its own. */
     const again = await againOf(w, box).catch(() => ({ firstPaint: NaN, request: NaN }))
     const { pageSaid, ...shown } = picture
-    return { ...first, again, ...inputs, ...scrolling, auto, picture: shown, pageSaid }
+    const withSharp = scale > 1 ? await withSharpOf(w, box) : null
+    return { ...first, again, ...inputs, ...scrolling, auto, picture: shown, pageSaid, withSharp }
   } finally {
     await w.end()
   }

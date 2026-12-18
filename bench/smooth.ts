@@ -66,10 +66,16 @@ for (const scale of scales) {
   const chrome = await measureChrome(scale, (path) => `http://127.0.0.1:${port}${path}`)
   server.close()
   const sharp = await compare(module.picture.png, chrome.png)
+  const withSharp = module.withSharp
+  const sharpOn = withSharp ? await compare(withSharp.picture.png, chrome.png) : null
   const row = {
     scale,
-    /* Everything but the picture itself. */
-    module: { ...module, picture: { ...module.picture, png: undefined } },
+    /* Everything but the pictures themselves. */
+    module: {
+      ...module,
+      picture: { ...module.picture, png: undefined },
+      withSharp: withSharp ? { ...withSharp, picture: { ...withSharp.picture, png: undefined }, edge: sharpOn?.edgeModule } : null,
+    },
     chrome: { ...chrome, png: undefined },
     sharp,
   }
@@ -92,14 +98,26 @@ for (const scale of scales) {
     `| Wheel steps turned / dispatched; each took (median / p95) | ${module.lost.turnedPerSecond.toFixed(1)} / ${module.lost.wheelsPerSecond.toFixed(1)}/s; ${ms(module.lost.wheelDispatchMedianMs)} / ${ms(module.lost.wheelDispatchP95Ms)} | — |`,
     `| Longest gap / p95 gap while scrolling | ${ms(module.scroll.worstGap)} / ${ms(module.scroll.p95Gap)} | ${ms(chrome.scroll.worstGap)} / ${ms(chrome.scroll.p95Gap)} |`,
     `| Processor, wheel at 60 Hz (cores) | module ${module.cpuAt60.module.toFixed(2)} + its page ${module.cpuAt60.viewer.toFixed(2)} | ${chrome.cpu.toFixed(2)} |`,
+    `| … the module's, by process | ${Object.entries(module.cpuAt60ByKind as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([kind, cores]) => `${kind} ${cores.toFixed(2)}`).join(', ')} | — |`,
     `| Processor, wheel at 20 Hz (cores) | module ${module.cpu.module.toFixed(2)} + its page ${module.cpu.viewer.toFixed(2)} | — |`,
     `| Socket while scrolling | ${(module.stream.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s, ${module.stream.framesPerSecond.toFixed(1)} frames/s, ${Math.round(module.stream.bytesPerFrame / 1024)} KB a frame | — |`,
     `| Memory | module ${mb(module.memory.module)} + its page ${mb(module.memory.viewer)} | ${mb(chrome.memory)} |`,
+    `| Sharp pictures taken in 2 s still; in the whole run, each took (median) | ${module.picture.sharpWhileStill}; ${module.picture.sharpTaken}, ${ms(module.picture.sharpTakenMedianMs)} | — |`,
     `| Laid out at the view's size | ${module.picture.laidOutAtView ? 'yes' : 'no'} | yes |`,
     `| Frame size / canvas pixels | ${module.picture.frameWidth}×${module.picture.frameHeight} / ${module.picture.width}×${module.picture.height} | — |`,
     `| Size the shown page says it has | ${[...new Set(module.pageSaid.map((one) => decodeURIComponent(one)))].slice(-3).join(', ')} | ${VIEW.width}×${VIEW.height} at ${scale} |`,
     `| Sharpness: PSNR against Chrome | ${sharp.psnr.toFixed(1)} dB | — |`,
     `| Edge energy (more is sharper) | ${sharp.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+    ...(withSharp && sharpOn
+      ? [
+          `| **With View › Sharp text on:** edge energy | ${sharpOn.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+          `| … frame size / canvas pixels | ${withSharp.picture.frameWidth}×${withSharp.picture.frameHeight} / ${withSharp.picture.width}×${withSharp.picture.height} | — |`,
+          `| … sharp pictures taken in 2 s still; in the whole run, each took (median) | ${withSharp.picture.sharpWhileStill}; ${withSharp.picture.sharpTaken}, ${ms(withSharp.picture.sharpTakenMedianMs)} | — |`,
+          `| … processor, wheel at 60 Hz, after a sharp picture (cores) | module ${withSharp.cpuAt60.module.toFixed(2)} + its page ${withSharp.cpuAt60.viewer.toFixed(2)} (off: ${(module.cpuAt60.module + module.cpuAt60.viewer).toFixed(2)}) | ${chrome.cpu.toFixed(2)} |`,
+          `| … the module's, by process | ${Object.entries(withSharp.cpuAt60ByKind as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([kind, cores]) => `${kind} ${cores.toFixed(2)}`).join(', ')} | — |`,
+          `| … frames per second while scrolling | ${withSharp.scroll.fps.toFixed(1)} | ${chrome.scroll.fps.toFixed(1)} |`,
+        ]
+      : []),
     '',
   )
 }

@@ -74,8 +74,12 @@ address; nothing here is Kehikot-specific).
   its page opens (the URL comes from the host's shared tracker reading,
   `tracker.get`). View › Follow picked issues, and the pinned button in the
   container header, stop and resume that.
+- **Sharp text on Retina screens, when asked.** View › Sharp text on Retina
+  screens, off unless turned on: a page that has stopped moving for half a
+  second is shown again at the screen's own pixels. It costs Chrome's drawing
+  more while scrolling afterwards, which is why it is a choice.
 - **Keeps its view per space.** View › Show (the page, the Console, the
-  Walkthroughs, Before and after) and Follow picked issues are kept by the host
+  Walkthroughs, Before and after), Follow picked issues and Sharp text are kept by the host
   for this module in the space (its instance, protocol 2.133.0), whatever
   kehikko shows it, and are back after a restart.
 - **Opens addresses handed to the canvas.** Another module's `address.open`
