@@ -225,6 +225,8 @@ async function selfScrollOf(w: World, box: Box) {
 async function pictureOf(w: World, box: Box) {
   await openIn(w, '/quality')
   await sleep(2_000)
+  /* The last frame the viewer drew, read before the copy below draws one of its own. */
+  const last = (await draws(w)).at(-1)!
   const picture = (await w.page.evaluate(() => {
     /* The picture as the person sees it: the canvas stretched to the view's device pixels, as the compositor shows it. */
     const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement
@@ -236,7 +238,6 @@ async function pictureOf(w: World, box: Box) {
     ctx.drawImage(canvas, 0, 0, shown.width, shown.height)
     return { png: shown.toDataURL('image/png'), width: shown.width, height: shown.height }
   })) as { png: string; width: number; height: number }
-  const last = (await draws(w)).at(-1)!
   const said = w.asked.filter((one) => one.startsWith('/size'))
   const laidOut = new URLSearchParams(said.at(-1)?.split('?')[1] ?? '')
   return {
