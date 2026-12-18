@@ -271,6 +271,24 @@ async function pictureOf(w: World, box: Box) {
   }
 }
 
+/** View › Sharp text, turned on as a person would: the module's own header menu, then the toggle. */
+async function turnSharpOn(w: World) {
+  await w.page.locator('button[aria-label^="Menu"]').first().click()
+  await w.page.locator('[data-item="sharp"]').click()
+  await w.page.keyboard.press('Escape').catch(() => {})
+}
+
+/** The same measures again with Sharp text on (Retina only): the picture when still, and the wheel at 60 Hz
+    on the long page once a sharp picture of it has been taken, which is where its cost shows. */
+async function withSharpOf(w: World, box: Box) {
+  await turnSharpOn(w)
+  const { pageSaid: _, ...picture } = await pictureOf(w, box)
+  await openIn(w, '/long')
+  await sleep(1_500)
+  const scrolling = await wheelScrollOf(w, box)
+  return { picture, cpuAt60: scrolling.cpuAt60, cpuAt60ByKind: scrolling.cpuAt60ByKind, scroll: scrolling.scroll }
+}
+
 export async function measureModule(scale: number) {
   const w = await startWorld({ scale, viewport: VIEW, pages: PAGES, init: INIT })
   try {
@@ -281,7 +299,8 @@ export async function measureModule(scale: number) {
     const auto = await selfScrollOf(w, box)
     const picture = await pictureOf(w, box)
     const { pageSaid, ...shown } = picture
-    return { ...first, ...inputs, ...scrolling, auto, picture: shown, pageSaid }
+    const withSharp = scale > 1 ? await withSharpOf(w, box) : null
+    return { ...first, ...inputs, ...scrolling, auto, picture: shown, pageSaid, withSharp }
   } finally {
     await w.end()
   }

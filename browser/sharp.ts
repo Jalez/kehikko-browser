@@ -87,6 +87,14 @@ export class Sharpener {
     if (!this.stands.size) this.arm(STILL_MS)
   }
 
+  /** Sharp pictures turned off: none is taken, and a sharp picture showing gives way to the last frame cast. */
+  plain(): void {
+    this.stop()
+    if (!this.stands.size || !this.last) return
+    this.stands.clear()
+    this.show(this.last)
+  }
+
   /** Stop waiting: the session is going, or the page is out of sight. */
   stop(): void {
     if (this.timer) clearTimeout(this.timer)

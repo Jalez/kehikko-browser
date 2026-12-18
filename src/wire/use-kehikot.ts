@@ -16,6 +16,8 @@ export interface Kept {
   view?: View
   /** The `at` of the last handed-over address this module opened (`context.address`), so a reload does not open it again. */
   addressAt?: string
+  /** View › Sharp text: on a Retina screen, a still page is shown at the screen's own pixels (off unless turned on). */
+  sharp?: boolean
 }
 
 /**

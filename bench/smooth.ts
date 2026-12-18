@@ -66,10 +66,16 @@ for (const scale of scales) {
   const chrome = await measureChrome(scale, (path) => `http://127.0.0.1:${port}${path}`)
   server.close()
   const sharp = await compare(module.picture.png, chrome.png)
+  const withSharp = module.withSharp
+  const sharpOn = withSharp ? await compare(withSharp.picture.png, chrome.png) : null
   const row = {
     scale,
-    /* Everything but the picture itself. */
-    module: { ...module, picture: { ...module.picture, png: undefined } },
+    /* Everything but the pictures themselves. */
+    module: {
+      ...module,
+      picture: { ...module.picture, png: undefined },
+      withSharp: withSharp ? { ...withSharp, picture: { ...withSharp.picture, png: undefined }, edge: sharpOn?.edgeModule } : null,
+    },
     chrome: { ...chrome, png: undefined },
     sharp,
   }
@@ -101,6 +107,16 @@ for (const scale of scales) {
     `| Size the shown page says it has | ${[...new Set(module.pageSaid.map((one) => decodeURIComponent(one)))].slice(-3).join(', ')} | ${VIEW.width}×${VIEW.height} at ${scale} |`,
     `| Sharpness: PSNR against Chrome | ${sharp.psnr.toFixed(1)} dB | — |`,
     `| Edge energy (more is sharper) | ${sharp.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+    ...(withSharp && sharpOn
+      ? [
+          `| **With View › Sharp text on:** edge energy | ${sharpOn.edgeModule.toFixed(2)} | ${sharp.edgeChrome.toFixed(2)} |`,
+          `| … frame size / canvas pixels | ${withSharp.picture.frameWidth}×${withSharp.picture.frameHeight} / ${withSharp.picture.width}×${withSharp.picture.height} | — |`,
+          `| … sharp pictures taken in 2 s still; in the whole run, each took (median) | ${withSharp.picture.sharpWhileStill}; ${withSharp.picture.sharpTaken}, ${ms(withSharp.picture.sharpTakenMedianMs)} | — |`,
+          `| … processor, wheel at 60 Hz, after a sharp picture (cores) | module ${withSharp.cpuAt60.module.toFixed(2)} + its page ${withSharp.cpuAt60.viewer.toFixed(2)} (off: ${(module.cpuAt60.module + module.cpuAt60.viewer).toFixed(2)}) | ${chrome.cpu.toFixed(2)} |`,
+          `| … the module's, by process | ${Object.entries(withSharp.cpuAt60ByKind as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([kind, cores]) => `${kind} ${cores.toFixed(2)}`).join(', ')} | — |`,
+          `| … frames per second while scrolling | ${withSharp.scroll.fps.toFixed(1)} | ${chrome.scroll.fps.toFixed(1)} |`,
+        ]
+      : []),
     '',
   )
 }

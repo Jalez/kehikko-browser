@@ -40,6 +40,7 @@ function fakeStream() {
       },
       resize: () => {},
       shown: (on: boolean) => shown.push(on),
+      setSharp: () => {},
     } as unknown as Stream
   }
   return { sent, shown, make, events: () => events }

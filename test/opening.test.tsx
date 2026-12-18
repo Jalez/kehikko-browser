@@ -40,6 +40,7 @@ function fakeStream(connected = true) {
       },
       resize: () => {},
       shown: () => {},
+      setSharp: () => {},
     } as unknown as Stream
   }
   return { sent, make, events: () => events, gos: () => sent.filter((m) => m.t === 'go') }

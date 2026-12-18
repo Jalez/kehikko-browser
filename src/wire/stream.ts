@@ -105,6 +105,7 @@ export class Stream {
   /* The viewer said its size (`resize`): what `start` is given is only a default, and never goes over it. */
   private sized = false
   private hidden = false
+  private sharp = false
 
   constructor(private readonly events: StreamEvents) {}
 
@@ -132,6 +133,7 @@ export class Stream {
     ws.onopen = () => {
       ws.send(JSON.stringify({ t: 'hello', ticket: ticket(), ...this.size }))
       if (this.hidden) ws.send(JSON.stringify({ t: 'shown', on: false }))
+      if (this.sharp) ws.send(JSON.stringify({ t: 'sharp', on: true }))
       this.events.open?.(true)
     }
     ws.onmessage = (event) => {
@@ -220,6 +222,13 @@ export class Stream {
     if (this.hidden === !on) return
     this.hidden = !on
     this.send({ t: 'shown', on })
+  }
+
+  /** View › Sharp text, said to the server; said again after a reconnect. */
+  setSharp(on: boolean): void {
+    if (this.sharp === on) return
+    this.sharp = on
+    this.send({ t: 'sharp', on })
   }
 
   resize(size: { width: number; height: number; scale: number }): void {

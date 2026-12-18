@@ -1,7 +1,45 @@
 import type { StepDef } from '../gherkin.ts'
-import { until } from '../harness/module.ts'
+import { until, type World } from '../harness/module.ts'
+
+/** The picture's own pixels against the pixels the screen shows for it. */
+const sizesOf = (w: World) =>
+  w.page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement
+    return { picture: canvas.width, shown: Math.round(canvas.clientWidth * devicePixelRatio) }
+  }) as Promise<{ picture: number; shown: number }>
 
 export const SHARP: StepDef[] = [
+  {
+    says: /^I turn on Sharp text on Retina screens$/,
+    run: async (w) => {
+      /* The module's own header (`HeaderFallback`) when no host draws it: the menu, then the toggle. */
+      const menu = w.page.locator('button[aria-label^="Menu"]').first()
+      const toggle = w.page.locator('[data-item="sharp"]')
+      await menu.click()
+      await toggle.click()
+      /* Read back from the menu: the page holds the setting, and draws the toggle from it. */
+      let seen: string | null = null
+      await until('Sharp text is on', async () => {
+        if (!(await toggle.isVisible())) await menu.click()
+        seen = await toggle.getAttribute('aria-checked')
+        return seen === 'true'
+      }, 5_000).catch((error: Error) => {
+        throw new Error(`${error.message}; the toggle says aria-checked=${seen}`)
+      })
+      await w.page.keyboard.press('Escape')
+    },
+  },
+  {
+    says: /^Browser's view shows the page as Chrome casts it, for (\d+) seconds$/,
+    run: async (w, seconds) => {
+      const until = Date.now() + Number(seconds) * 1000
+      while (Date.now() < until) {
+        const { picture, shown } = await sizesOf(w)
+        if (Math.abs(picture - shown) <= 1) throw new Error(`the picture was taken at the screen's own pixels (${picture} of ${shown}) with Sharp text off`)
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    },
+  },
   {
     says: /^Browser's view shows the page at the screen's own pixels$/,
     run: async (w) => {

@@ -243,6 +243,8 @@ export class Engine {
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
   /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
   private newestFrame: Frame | null = null
+  /** View › Sharp text (`setSharp`): off unless the page says so. */
+  private sharpOn = false
   private sharp: Sharpener | null = null
   private frameSinceCommit = false
   private pushTimer: ReturnType<typeof setTimeout> | null = null
@@ -578,7 +580,7 @@ export class Engine {
     this.session = session
     /* What is shown: each cast frame, and once the page is still, the same picture at the screen's own pixels. */
     this.sharp?.stop()
-    const sharp = new Sharpener(session, () => this.size.scale, (frame) => {
+    const sharp = new Sharpener(session, () => (this.sharpOn ? this.size.scale : 1), (frame) => {
       if (session !== this.session) return
       this.newestFrame = frame
       this.frameSinceCommit = true
@@ -721,6 +723,18 @@ export class Engine {
   }
 
   /** The viewport a viewer asks for: its canvas in CSS pixels and its device pixel ratio. */
+  /**
+   * View › Sharp text, said by the page. On, a still page on a Retina screen is taken again at the screen's
+   * own pixels (`sharp.ts`); off, the page is shown as Chrome casts it. Off by default: after one such
+   * picture Chrome's drawing costs more while scrolling (`bench/smoothness.md`).
+   */
+  setSharp(on: boolean): void {
+    if (this.sharpOn === on) return
+    this.sharpOn = on
+    if (on) this.sharp?.input()
+    else this.sharp?.plain()
+  }
+
   async resize(box: Size, scale: number): Promise<void> {
     const size = viewportFor(box)
     const s = Number.isFinite(scale) ? Math.min(3, Math.max(1, scale)) : 1
