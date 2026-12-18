@@ -125,6 +125,8 @@ export class Sharpener {
     this.generation += 1
     /* Stopped: a screenshot still out is not asked for again; the next cast frame starts over. */
     this.retried = true
+    /* ...and it holds nothing back: what is cast now is the page moving, and is shown at once. */
+    this.takingSince = 0
   }
 
   private arm(ms: number): void {
