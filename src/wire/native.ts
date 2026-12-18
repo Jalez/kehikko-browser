@@ -15,7 +15,7 @@ export function startViewer(host: Host, stream: Stream, box: HTMLElement, shown:
     if (!surface) return
     void host.request('view.native.close', { surface }).catch(() => {})
     surface = undefined
-    display(false)
+    if (!stopped) display(false)
   }
   function place() {
     if (!surface) return
@@ -50,9 +50,9 @@ export function startViewer(host: Host, stream: Stream, box: HTMLElement, shown:
   observer.observe(box)
   void start()
   return { place, stop() {
-    stopped = true
     observer.disconnect()
     stream.stop()
     close()
+    stopped = true
   } }
 }

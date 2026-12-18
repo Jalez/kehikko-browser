@@ -86,6 +86,51 @@ describe('the stream session, the same on Vite and on the built server', () => {
     expect(closed[0]?.[0]).toBe(4003)
   })
 
+  test('only the ticketed owner can attach, drive and release a native surface', () => {
+    const { engine, listener, told } = watchedEngine()
+    const secret = 'ws://127.0.0.1:12345/' + crypto.randomUUID()
+    const hello = (ticket: string) => JSON.stringify({ t: 'hello', ticket, devtools: secret })
+    let claimed = 0
+    let released = 0
+    engine.usingNative = () => claimed > released
+    engine.claim = url => {
+      expect(url).toBe(secret)
+      claimed++
+      return () => { released++ }
+    }
+    const stranger = connection()
+    streamSession(stranger.conn, engine, 'right').heard(hello('wrong'))
+    expect(claimed).toBe(0)
+    const owner = connection()
+    const held = streamSession(owner.conn, engine, 'right')
+    held.heard(hello('right'))
+    listener()!.status!({ state: 'ready', why: null })
+    expect(owner.sent.join('')).not.toContain(secret)
+    expect(owner.sent.map(line => JSON.parse(line).t)).toEqual(['native', 'status'])
+    const second = connection()
+    const other = streamSession(second.conn, engine, 'right')
+    other.heard(hello('right'))
+    other.heard(JSON.stringify({ t: 'go', url: 'https://other.example/' }))
+    other.ended()
+    expect(second.closed[0]?.[0]).toBe(4004)
+    expect(claimed).toBe(1)
+    expect(released).toBe(0)
+    expect(told).toEqual(['resize 1280x800'])
+    held.ended()
+    held.ended()
+    expect(released).toBe(1)
+  })
+
+  test('a refused attachment closes the offer and continues over the ordinary stream', () => {
+    const { engine, listener } = watchedEngine()
+    const { conn, sent, frames } = connection()
+    engine.claim = () => null
+    streamSession(conn, engine, 'right').heard(JSON.stringify({ t: 'hello', ticket: 'right', devtools: 'invalid' }))
+    expect(JSON.parse(sent[0]!)).toEqual({ t: 'native', on: false })
+    listener()!.frame!(frame)
+    expect(frames).toHaveLength(1)
+  })
+
   test('a viewer with the ticket is watched, and input after it reaches the engine', async () => {
     const { engine, told, listener } = watchedEngine()
     const { conn } = connection()

@@ -272,10 +272,12 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
     }
     if (!stop) {
       if (m.t !== 'hello' || m.ticket !== ticket) {
+        gone = true
         ws.close(4003, 'This page is older than the server behind it. Reload it.')
         return
       }
       if (engine.usingNative?.()) {
+        gone = true
         ws.close(4004, 'Another viewer owns this native page.')
         return
       }

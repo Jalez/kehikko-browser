@@ -9,7 +9,6 @@ export function nativePipe(endpoint: string) {
   const pages = new Set<string>()
   const pending = new Map<number, string>()
   const target = { targetId: 'native', type: 'page', title: '', url: 'about:blank', attached: true, canAccessOpener: false, browserContextId: 'default' }
-  let serial = 0
   let ready: () => void
   const opened = new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => socket.terminate(), 5000)
@@ -25,13 +24,13 @@ export function nativePipe(endpoint: string) {
     const answer = (result = {}) => emit({ id, result })
     const reject = () => emit({ id, error: { code: -32000, message: 'Unavailable on a single native page' } })
     const attach = () => {
-      const child = 'page-' + ++serial
+      const child = 'page-' + crypto.randomUUID()
       pages.add(child)
       emit({ method: 'Target.attachedToTarget', params: { sessionId: child, targetInfo: target, waitingForDebugger: false } })
       return child
     }
     switch (method) {
-      case 'Target.attachToBrowserTarget': return answer({ sessionId: 'browser-' + ++serial })
+      case 'Target.attachToBrowserTarget': return answer({ sessionId: 'browser-' + crypto.randomUUID() })
       case 'Target.setAutoAttach':
         if (params.autoAttach && !pages.has(sessionId)) attach()
         return answer()
