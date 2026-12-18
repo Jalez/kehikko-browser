@@ -13,7 +13,13 @@ export async function openIn(w: World, path: string): Promise<number> {
   const before = w.loads(path)
   await field.fill(w.site(path))
   await field.press('Enter')
-  await until(`${path} is loaded`, () => w.loads(path) > before, 20_000)
+  /* The first address of a cold run can go before the module's stream is up: asked once more. */
+  await until(`${path} is loaded`, () => w.loads(path) > before, 8_000).catch(async () => {
+    console.log(`${path} was not loaded within 8 s; asking again`)
+    await field.fill(w.site(path))
+    await field.press('Enter')
+    await until(`${path} is loaded`, () => w.loads(path) > before, 20_000)
+  })
   await until('Browser shows it', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
   if (path !== '/react') {
     await sleep(500)
