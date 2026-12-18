@@ -187,7 +187,7 @@ const FREEZE_IN_PAGE = `(() => { try {
   window[${JSON.stringify(PAUSED)}] = { media, style, animations, raf, cancel, held }
 } catch {} })()`
 
-/** What the warm-up shows, out of sight: a page of its own origin, so its renderer is a new process as a site's is. */
+/** What the warm-up loads in the first tab before anyone sees it: a blank white page. */
 const WARM_PAGE = 'data:text/html,<!doctype html><title>warm</title><body style="background:#fff"><p>warm</p>'
 
 /** Two real frames after the hold, so every frame callback already asked for has run (and been held). */
@@ -435,42 +435,40 @@ export class Engine {
     void spawned.exited.then(gone)
     browser.on('disconnected', gone)
     const pages = context.pages()
+    /* The tab the person will see is warmed before it is adopted, so nothing of it is shown or told.
+       Until it is done, `ready()` waits for the start: an address asked for meanwhile goes to it after. */
+    const tab = pages[pages.length - 1]
+    if (tab) {
+      this.warming = true
+      const warm = { over: false }
+      try {
+        await Promise.race([this.warmUp(context, tab, warm), new Promise((resolve) => setTimeout(resolve, 3_000))])
+      } finally {
+        warm.over = true
+        this.warming = false
+      }
+    }
     for (const page of pages) this.adopt(page, false)
     const first = pages[pages.length - 1] ?? (await context.newPage())
-    /* Before the first page is shown: a page opened in headless Chrome becomes the one in front. */
-    /* Until it is done, `ready()` waits for the start: an address asked for meanwhile goes to `first`, once it is shown. */
-    this.warming = true
-    try {
-      await Promise.race([this.warmUp(context), new Promise((resolve) => setTimeout(resolve, 3_000))])
-    } finally {
-      this.warming = false
-    }
     await first.bringToFront().catch(() => {})
     await this.focus(first)
     return context
   }
 
   /**
-   * A fresh Chrome pays once for the first page it shows: a renderer process started, its first frame
-   * composited, cast and encoded — measured at 0.4–0.6 s on a Mac runner against a warm one
-   * (`bench/smoothness.md`). Paid here, out of sight, while the browser starts, so the person's first page
-   * is shown as fast as their second. A page of its own, never adopted or shown, closed after.
+   * A fresh tab pays once for the first page it shows: its first frame composited, cast and encoded —
+   * 0.4-0.6 s on a Mac runner against 0.2 s for the next page in the same tab (`bench/smoothness.md`).
+   * Paid here, while the browser starts, on the tab the person will see: a blank page is loaded and cast
+   * once, then the tab goes back to about:blank with no history, so Back stays off. Given up (`warm.over`)
+   * at the start's limit, so it never touches a page the person has asked for.
    */
-  private async warmUp(context: BrowserContext): Promise<void> {
+  private async warmUp(context: BrowserContext, tab: Page, warm: { over: boolean }): Promise<void> {
     const started = Date.now()
-    this.quietNext = true
-    let page: Page
+    const session = await context.newCDPSession(tab).catch(() => null)
+    if (!session) return
     try {
-      page = await context.newPage()
-    } catch {
-      return
-    } finally {
-      this.quietNext = false
-    }
-    this.quiet.add(page)
-    try {
-      await page.goto(WARM_PAGE, { waitUntil: 'load', timeout: 10_000 })
-      const session = await context.newCDPSession(page)
+      await tab.goto(WARM_PAGE, { waitUntil: 'load', timeout: 3_000 })
+      if (warm.over) return
       const cast = new Promise<void>((resolve) => {
         session.on('Page.screencastFrame', (event: { sessionId: number }) => {
           void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
@@ -478,14 +476,18 @@ export class Engine {
         })
       })
       await session.send('Page.startScreencast', { format: 'jpeg', quality: 75, everyNthFrame: 1 }).catch(() => {})
-      await Promise.race([cast, new Promise((resolve) => setTimeout(resolve, 3_000))])
+      await Promise.race([cast, new Promise((resolve) => setTimeout(resolve, 2_000))])
       await session.send('Page.stopScreencast').catch(() => {})
-      await session.detach().catch(() => {})
       this.trace(`warm ${Date.now() - started}`)
     } catch {
       /* Warming is a nicety: a browser that cannot is still a browser. */
     } finally {
-      await this.release(page)
+      /* Past the limit the tab is the person's: left as it is (the warm page, if still there, is refused once adopted). */
+      if (!warm.over) {
+        await tab.goto(BLANK, { timeout: 3_000 }).catch(() => {})
+        await session.send('Page.resetNavigationHistory').catch(() => {})
+      }
+      await session.detach().catch(() => {})
     }
   }
 
