@@ -11,6 +11,8 @@ export const ECHO_MS = 150
 export const HOLD_MS = 500
 /** After an echo was dropped, one more sharp picture this much later, in case the page did change in it. */
 export const CHECK_MS = 1_000
+/** A screenshot not back by then is given up, so it never holds the ones after it. */
+export const GIVE_UP_MS = 3_000
 
 /**
  * A still page shown at the screen's full sharpness.
@@ -39,6 +41,7 @@ export class Sharpener {
   /** Cast while the screenshot was taken. */
   private echoes = new Set<string>()
   private generation = 0
+  private retried = false
 
   constructor(
     private readonly session: CDPSession,
@@ -67,6 +70,7 @@ export class Sharpener {
     }
     this.stands.clear()
     this.checked = false
+    this.retried = false
     this.last = frame
     this.generation += 1
     this.show(frame)
@@ -88,6 +92,8 @@ export class Sharpener {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.generation += 1
+    /* Stopped: a screenshot still out is not asked for again; the next cast frame starts over. */
+    this.retried = true
   }
 
   private arm(ms: number): void {
@@ -101,7 +107,11 @@ export class Sharpener {
   private async take(check: boolean): Promise<void> {
     this.timer = null
     /* One at a time: a screenshot that never comes back does not start a pile of them. */
-    if (this.taking) return
+    if (this.taking) {
+      /* A slow one is still out (it is given up after GIVE_UP_MS): asked for again after it. */
+      this.arm(STILL_MS)
+      return
+    }
     const from = this.last
     if (!from) return
     const generation = this.generation
@@ -110,7 +120,18 @@ export class Sharpener {
     this.takingSince = started
     this.echoes.clear()
     const slow = setTimeout(() => this.release(), HOLD_MS)
-    const shot = (await this.session.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true } as never).catch(() => null)) as { data?: string } | null
+    /* A screenshot that never comes back would hold every later one: it is given up after GIVE_UP_MS. */
+    let why = 'failed'
+    const shot = (await Promise.race([
+      this.session.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true } as never).catch((error: unknown) => {
+        why = error instanceof Error ? error.message.split('\n')[0]!.slice(0, 80) : 'failed'
+        return null
+      }),
+      new Promise<null>((resolve) => setTimeout(() => {
+        why = 'timed out'
+        resolve(null)
+      }, GIVE_UP_MS)),
+    ])) as { data?: string } | null
     clearTimeout(slow)
     this.taking = false
     const echoes = [...this.echoes]
@@ -119,6 +140,13 @@ export class Sharpener {
     if (!shot?.data || generation !== this.generation) {
       const newest = echoes.at(-1)
       if (newest) this.cast({ ...from, data: newest })
+      /* A screenshot that failed, or came back after a slow one was let go (`release`), on a page
+         that has not cast since: asked for once more. */
+      else if (!this.retried && !this.timer) {
+        this.trace(`unsharp ${shot?.data ? 'late' : why}`)
+        this.retried = true
+        this.arm(STILL_MS)
+      }
       return
     }
     this.trace(`sharp ${Date.now() - started}`)
