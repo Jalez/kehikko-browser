@@ -18,6 +18,9 @@ import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherki
 import { STEPS } from './steps/index.ts'
 import { startWorld, type World } from './harness/module.ts'
 
+/* The engine says what it cast, took and dropped (`trace` in browser/engine.ts), for a failure to quote. */
+process.env.KEHIKOT_BROWSER_TRACE = '1'
+
 export interface StepDef {
   says: RegExp
   run: (world: World, ...said: string[]) => unknown | Promise<unknown>
