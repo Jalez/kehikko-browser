@@ -65,7 +65,9 @@ async function main(filter: string | undefined): Promise<number> {
         })
         await within(
           (async () => {
-            world = await startWorld()
+            /* @retina: the module's page on a screen of two device pixels to a CSS pixel. */
+            const tags = [...feature.tags, ...scenario.tags].map((tag) => tag.name)
+            world = await startWorld(tags.includes('@retina') ? { scale: 2 } : {})
             for (const step of steps) {
               at = step.line
               await step.def.run(world, ...step.said)

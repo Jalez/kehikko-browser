@@ -36,6 +36,9 @@
     },
     "processorCoresAt60": {
       "most": 1.4
+    },
+    "sharpWhileStill": {
+      "most": 1
     }
   },
   "scale 2": {
@@ -70,10 +73,13 @@
       "least": 1
     },
     "frameToCanvas": {
-      "least": 0.5
+      "least": 0.9
     },
     "processorCoresAt60": {
       "most": 1.4
+    },
+    "sharpWhileStill": {
+      "most": 1
     }
   }
 }

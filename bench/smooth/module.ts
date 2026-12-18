@@ -224,7 +224,11 @@ async function selfScrollOf(w: World, box: Box) {
 /** The canvas as drawn, the frame's size against the canvas's own pixels, and whether the page is laid out at the view's size. */
 async function pictureOf(w: World, box: Box) {
   await openIn(w, '/quality')
+  await sleep(1_000)
+  /* Still for 2 s: sharp pictures taken in that time (one at most; more would be a loop). */
+  const stillFrom = Date.now()
   await sleep(2_000)
+  const sharpWhileStill = traced(w).filter((one) => one.what === 'sharp' && one.at >= stillFrom).length
   /* The last frame the viewer drew, read before the copy below draws one of its own. */
   const last = (await draws(w)).at(-1)!
   const picture = (await w.page.evaluate(() => {
@@ -246,6 +250,7 @@ async function pictureOf(w: World, box: Box) {
     frameHeight: last.h,
     /* Frame pixels for each canvas pixel, at most 1: 0.5 is a half-resolution picture. */
     frameToCanvas: Math.min(1, last.w / picture.width),
+    sharpWhileStill,
     laidOutAtView: Number(laidOut.get('w')) === Math.round(box.width) && Number(laidOut.get('h')) === Math.round(box.height),
     pageSaid: said,
   }

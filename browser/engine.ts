@@ -16,6 +16,7 @@ import type { CdpMux } from './cdp-mux.ts'
 import { CdpProxy } from './cdp-proxy.ts'
 import { Keeper, type Notice, type PageOps, type Revalidated } from './keep.ts'
 import { MachineReading } from './pressure.ts'
+import { Sharpener } from './sharp.ts'
 import { keepSettingsFor } from '../settings.ts'
 
 /**
@@ -242,6 +243,7 @@ export class Engine {
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
   /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
   private newestFrame: Frame | null = null
+  private sharp: Sharpener | null = null
   private frameSinceCommit = false
   private pushTimer: ReturnType<typeof setTimeout> | null = null
   /** Viewers whose page is hidden (`kehikot.visible`): told the page's news, sent no frames. */
@@ -574,18 +576,24 @@ export class Engine {
     if (!context) return
     const session = await context.newCDPSession(page)
     this.session = session
+    /* What is shown: each cast frame, and once the page is still, the same picture at the screen's own pixels. */
+    this.sharp?.stop()
+    const sharp = new Sharpener(session, () => this.size.scale, (frame) => {
+      if (session !== this.session) return
+      this.newestFrame = frame
+      this.frameSinceCommit = true
+      for (const one of this.listeners) one.frame?.(frame)
+    }, (what) => this.trace(what))
+    this.sharp = sharp
     session.on('Page.screencastFrame', (event: { data: string; sessionId: number; metadata: { deviceWidth?: number; deviceHeight?: number } }) => {
       void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
       if (session !== this.session) return
       this.trace(`frame ${event.data.length}`)
-      const frame: Frame = {
+      sharp.cast({
         data: event.data,
         width: Math.round(event.metadata.deviceWidth ?? this.size.width),
         height: Math.round(event.metadata.deviceHeight ?? this.size.height),
-      }
-      this.newestFrame = frame
-      this.frameSinceCommit = true
-      for (const one of this.listeners) one.frame?.(frame)
+      })
     })
     await this.applySize(session)
     /* The cast session holds the page now: what held it frozen, or loaded it out of sight, lets go. */
@@ -625,6 +633,7 @@ export class Engine {
         .catch(() => {})
     } else if (this.casting) {
       this.casting = false
+      this.sharp?.stop()
       await session.send('Page.stopScreencast').catch(() => {})
     }
   }
