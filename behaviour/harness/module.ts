@@ -92,8 +92,9 @@ const SITE_PAGES: Record<string, string> = {
     `<script>addEventListener('click', (e) => new Image().src = '/clicked?x=' + e.clientX + '&y=' + e.clientY + '&on=' + (e.target.id || 'page'))</script>${SAYS_SIZE}`,
   /* Fine detail a lossy picture smudges: grey noise, 256 by 64 at 100, 100, each pixel from a fixed sequence
      (`noiseAt` in `steps/clean.ts` says the same values), so a picture can be checked pixel by pixel. */
-  '/noise': `<!doctype html><title>Noise</title><style>body{margin:0;background:#fff}canvas{position:absolute;left:100px;top:100px}</style><canvas width="256" height="64"></canvas>` +
-    `<script>const c = document.querySelector('canvas'); const x = c.getContext('2d'); const d = x.createImageData(256, 64); let v = 12345; for (let i = 0; i < 256 * 64; i++) { v = (v * 1103515245 + 12345) % 2147483648; const g = v % 256; d.data[i * 4] = g; d.data[i * 4 + 1] = g; d.data[i * 4 + 2] = g; d.data[i * 4 + 3] = 255 } x.putImageData(d, 0, 0)</script>${SAYS_SIZE}`,
+  '/noise': `<!doctype html><title>Noise</title><style>body{margin:0;background:#fff;height:3000px}canvas{position:absolute;left:100px;top:100px}</style><canvas width="256" height="64"></canvas>` +
+    `<script>const c = document.querySelector('canvas'); const x = c.getContext('2d'); const d = x.createImageData(256, 64); let v = 12345; for (let i = 0; i < 256 * 64; i++) { v = (v * 1103515245 + 12345) % 2147483648; const g = v % 256; d.data[i * 4] = g; d.data[i * 4 + 1] = g; d.data[i * 4 + 2] = g; d.data[i * 4 + 3] = 255 } x.putImageData(d, 0, 0)</script>` +
+    `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => new Image().src = '/scrolled?y=' + Math.round(scrollY), 150) })</script>${SAYS_SIZE}`,
 }
 
 function startSite(pages: Record<string, string>): Promise<{ server: Server; port: number; loads: Map<string, number>; asked: string[] }> {

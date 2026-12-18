@@ -111,11 +111,14 @@ export class Sharpener {
    * of the cast's lighter `MOVING_QUALITY`. Not `fromSurface: false`, though it costs Chrome's drawing nothing
    * after: on macOS headless that screenshot never comes back.
    */
-  private asked(): Record<string, unknown> {
+  private async asked(): Promise<Record<string, unknown>> {
     if (this.scale() > 1) return { format: 'jpeg', quality: 85, optimizeForSpeed: true }
     const { scale, width, height } = this.device()
-    const clip = scale > 1 ? { clip: { x: 0, y: 0, width, height, scale: 1 / scale } } : {}
-    return { format: 'jpeg', quality: STILL_QUALITY, optimizeForSpeed: true, ...clip }
+    if (scale <= 1) return { format: 'jpeg', quality: STILL_QUALITY, optimizeForSpeed: true }
+    /* A clip is in the document's coordinates: it starts where the page is scrolled to, not at its top. */
+    const metrics = (await this.session.send('Page.getLayoutMetrics')) as { cssVisualViewport?: { pageX: number; pageY: number } }
+    const { pageX: x = 0, pageY: y = 0 } = metrics.cssVisualViewport ?? {}
+    return { format: 'jpeg', quality: STILL_QUALITY, optimizeForSpeed: true, clip: { x, y, width, height, scale: 1 / scale } }
   }
 
   /** Stop waiting: the session is going, or the page is out of sight. */
@@ -155,7 +158,7 @@ export class Sharpener {
     /* A screenshot that never comes back would hold every later one: it is given up after GIVE_UP_MS. */
     let why = 'failed'
     const shot = (await Promise.race([
-      this.session.send('Page.captureScreenshot', this.asked() as never).catch((error: unknown) => {
+      this.asked().then((asked) => this.session.send('Page.captureScreenshot', asked as never)).catch((error: unknown) => {
         why = error instanceof Error ? error.message.split('\n')[0]!.slice(0, 80) : 'failed'
         return null
       }),

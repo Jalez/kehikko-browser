@@ -5,7 +5,7 @@ import type { StepDef } from '../gherkin.ts'
 import { lately, until, type World } from '../harness/module.ts'
 
 /** The last `/<what>?…` the shown page asked the site for, as its query. */
-const lastSaid = (w: World, what: string) => {
+export const lastSaid = (w: World, what: string) => {
   const last = w.asked.filter((one) => one.startsWith(`/${what}?`)).at(-1)
   return last ? new URLSearchParams(last.split('?')[1]) : null
 }
