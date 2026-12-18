@@ -88,7 +88,12 @@ function startSite(pages: Record<string, string>): Promise<{ server: Server; por
     if (path === '/favicon.ico') return void response.writeHead(404).end()
     loads.set(path, (loads.get(path) ?? 0) + 1)
     response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' })
-    response.end(pages[path] ?? `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>`)
+    /* A page of its own says the size it is laid out at, on load and on every resize (`/size?w=…`). */
+    response.end(
+      pages[path] ??
+        `<!doctype html><title>A page of the site</title><h1>${path}</h1><p>Loaded ${loads.get(path)} times.</p>` +
+          `<script>(() => { const say = () => new Image().src = '/size?w=' + innerWidth + '&h=' + innerHeight + '&dpr=' + devicePixelRatio; addEventListener('load', say); addEventListener('resize', say) })()</script>`,
+    )
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port, loads, asked })))
 }

@@ -1,0 +1,27 @@
+{
+  "about": "Budgets for bench/smooth.ts on GitHub's ubuntu-latest runner (bench/budgets.ts). A change may only tighten one: lower a 'most', raise a 'least'. Set with headroom over the measured value, as the runner is noisy.",
+  "scale 1": {
+    "firstPaintMs": { "most": 250 },
+    "uncoveredMs": { "most": 400 },
+    "clickMedianMs": { "most": 30 },
+    "keyMedianMs": { "most": 30 },
+    "wheelMedianMs": { "most": 50 },
+    "wheelScrollFps": { "least": 15 },
+    "wheelScrollWorstGapMs": { "most": 120 },
+    "selfScrollFps": { "least": 50 },
+    "processorCores": { "most": 0.8 },
+    "framePixelsWide": { "least": 1000 }
+  },
+  "scale 2": {
+    "firstPaintMs": { "most": 250 },
+    "uncoveredMs": { "most": 400 },
+    "clickMedianMs": { "most": 35 },
+    "keyMedianMs": { "most": 35 },
+    "wheelMedianMs": { "most": 60 },
+    "wheelScrollFps": { "least": 15 },
+    "wheelScrollWorstGapMs": { "most": 120 },
+    "selfScrollFps": { "least": 50 },
+    "processorCores": { "most": 1.0 },
+    "framePixelsWide": { "least": 1000 }
+  }
+}

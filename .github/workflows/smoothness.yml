@@ -3,6 +3,9 @@ name: smoothness
 # How smooth and sharp Browser is against Chrome showing the same pages itself (`bench/smooth.ts`): first
 # paint, input to paint, frames while scrolling, processor, memory, socket bytes and sharpness, at device
 # pixel ratios 1 and 2. On GitHub's runners, never on a person's machine. The table is the run's summary.
+# On a pull request the base is measured too, with this change's bench, and `bench/budgets.ts` compares before and
+# after. On Linux it enforces `bench/budgets.json`, whose budgets may only tighten; the Mac runner is too noisy to
+# enforce, and is reported.
 
 on:
   pull_request:
@@ -27,6 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -53,8 +57,31 @@ jobs:
       - name: Measure
         run: bun bench/smooth.ts --json smooth-${{ matrix.os }}.json
 
+      # The base, as it is, measured by this change's bench and harness.
+      - name: Measure the base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add ../base "$BASE"
+          rm -rf ../base/bench ../base/behaviour
+          cp -R bench behaviour ../base/
+          cd ../base
+          bun install --frozen-lockfile
+          bun bench/smooth.ts --json "$GITHUB_WORKSPACE/before-${{ matrix.os }}.json" > /dev/null
+
+      - name: Budgets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ENFORCE: ${{ runner.os == 'Linux' && '--enforce' || '' }}
+        run: |
+          if [ -f "before-${{ matrix.os }}.json" ]; then BEFORE="--before before-${{ matrix.os }}.json"; fi
+          bun bench/budgets.ts smooth-${{ matrix.os }}.json $BEFORE ${BASE:+--base $BASE} $ENFORCE
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: smooth-${{ matrix.os }}
-          path: smooth-${{ matrix.os }}.json
+          path: |
+            smooth-${{ matrix.os }}.json
+            before-${{ matrix.os }}.json
