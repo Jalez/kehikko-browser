@@ -91,6 +91,7 @@ for (const scale of scales) {
     `| Wheel steps turned / dispatched; each took (median / p95) | ${module.lost.turnedPerSecond.toFixed(1)} / ${module.lost.wheelsPerSecond.toFixed(1)}/s; ${ms(module.lost.wheelDispatchMedianMs)} / ${ms(module.lost.wheelDispatchP95Ms)} | — |`,
     `| Longest gap / p95 gap while scrolling | ${ms(module.scroll.worstGap)} / ${ms(module.scroll.p95Gap)} | ${ms(chrome.scroll.worstGap)} / ${ms(chrome.scroll.p95Gap)} |`,
     `| Processor, wheel at 60 Hz (cores) | module ${module.cpuAt60.module.toFixed(2)} + its page ${module.cpuAt60.viewer.toFixed(2)} | ${chrome.cpu.toFixed(2)} |`,
+    `| … the module's, by process | ${Object.entries(module.cpuAt60ByKind as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([kind, cores]) => `${kind} ${cores.toFixed(2)}`).join(', ')} | — |`,
     `| Processor, wheel at 20 Hz (cores) | module ${module.cpu.module.toFixed(2)} + its page ${module.cpu.viewer.toFixed(2)} | — |`,
     `| Socket while scrolling | ${(module.stream.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s, ${module.stream.framesPerSecond.toFixed(1)} frames/s, ${Math.round(module.stream.bytesPerFrame / 1024)} KB a frame | — |`,
     `| Memory | module ${mb(module.memory.module)} + its page ${mb(module.memory.viewer)} | ${mb(chrome.memory)} |`,

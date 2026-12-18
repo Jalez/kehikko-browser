@@ -1,7 +1,7 @@
 import { startWorld, until, type World } from '../../behaviour/harness/module.ts'
 import { differs, median, near, p95, sleep, type Draw } from './numbers.ts'
 import { INIT, PAGES, ROUNDS, VIEW } from './pages.ts'
-import { others, tree } from './procs.ts'
+import { byKind, others, tree } from './procs.ts'
 import { turnWheel } from './wheel.ts'
 
 /** The module measured: its page in a browser, as a person has it (`bench/smooth.ts`). */
@@ -166,12 +166,14 @@ async function wheelScrollOf(w: World, box: Box) {
   const drawsBefore = (await draws(w)).length
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
+  const kinds0 = byKind(w.pid)
   const t0 = Date.now()
   const turned = await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 180, 40)
   await sleep(300)
   const seconds = (Date.now() - t0) / 1000
   const cpu1 = tree(w.pid).cpu
   const viewer1 = others(tree(w.pid).pids).cpu
+  const kinds1 = byKind(w.pid)
   const sent1 = await counted()
   const scrolled = (await draws(w)).slice(drawsBefore)
   const gaps = scrolled.slice(1).map((one, i) => one.t - scrolled[i]!.t)
@@ -194,6 +196,8 @@ async function wheelScrollOf(w: World, box: Box) {
     scroll: { fps: scrolled.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
     /* The wheel at 60 Hz: a trackpad's pace. */
     cpuAt60: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* Where the module's share goes: its own process, Chrome's browser, renderer, GPU and the rest. */
+    cpuAt60ByKind: Object.fromEntries(Object.keys(kinds1).map((kind) => [kind, ((kinds1[kind] ?? 0) - (kinds0[kind] ?? 0)) / seconds])),
     /* The wheel at 20 Hz: the load the processor budget was first set against. */
     cpu: await processorAt20(w, box),
     memory: { module: tree(w.pid).rss, viewer: others(tree(w.pid).pids).rss },
@@ -206,6 +210,7 @@ async function processorAt20(w: World, box: Box) {
   await sleep(500)
   const cpu0 = tree(w.pid).cpu
   const viewer0 = others(tree(w.pid).pids).cpu
+  const kinds0 = byKind(w.pid)
   const t0 = Date.now()
   await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 60, 40, 50)
   await sleep(300)

@@ -82,3 +82,25 @@ export function others(exclude: number[]): { cpu: number; rss: number } {
   return { cpu: list.reduce((sum, one) => sum + one.cpu, 0), rss: list.reduce((sum, one) => sum + one.rss, 0) }
 }
 
+
+/** What a process of the module is, from its command line (Linux only; elsewhere every one is "other"). */
+function kindOf(pid: number): string {
+  if (process.platform !== 'linux') return 'other'
+  try {
+    const line = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+    const type = /--type=([a-z-]+)/.exec(line)?.[1]
+    if (type) return type === 'utility' && line.includes('NetworkService') ? 'network' : type
+    return /chrom/i.test(line) ? 'browser' : 'engine'
+  } catch {
+    return 'gone'
+  }
+}
+
+/** Processor seconds of a module's processes so far, by kind: engine, browser, renderer, gpu-process, network, utility. */
+export function byKind(root: number): Record<string, number> {
+  const all = procs()
+  const mine = new Set(tree(root).pids)
+  const out: Record<string, number> = {}
+  for (const one of all) if (mine.has(one.pid)) out[kindOf(one.pid)] = (out[kindOf(one.pid)] ?? 0) + one.cpu
+  return out
+}
