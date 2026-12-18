@@ -186,10 +186,25 @@ async function wheelScrollOf(w: World, box: Box) {
     },
     window: { from: t0, seconds },
     scroll: { fps: scrolled.length / seconds, worstGap: Math.max(...gaps), p95Gap: p95(gaps), seconds },
-    cpu: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* The wheel at 60 Hz: a trackpad's pace. */
+    cpuAt60: { module: (cpu1 - cpu0) / seconds, viewer: (viewer1 - viewer0) / seconds },
+    /* The wheel at 20 Hz: the load the processor budget was first set against. */
+    cpu: await processorAt20(w, box),
     memory: { module: tree(w.pid).rss, viewer: others(tree(w.pid).pids).rss },
     stream: { bytesPerSecond: bytes / seconds, framesPerSecond: frames / seconds, bytesPerFrame: bytes / Math.max(1, frames) },
   }
+}
+
+/** Processor time of the module and of its page while the wheel turns 20 steps a second for 3 s. */
+async function processorAt20(w: World, box: Box) {
+  await sleep(500)
+  const cpu0 = tree(w.pid).cpu
+  const viewer0 = others(tree(w.pid).pids).cpu
+  const t0 = Date.now()
+  await turnWheel(w.page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 60, 40, 50)
+  await sleep(300)
+  const seconds = (Date.now() - t0) / 1000
+  return { module: (tree(w.pid).cpu - cpu0) / seconds, viewer: (others(tree(w.pid).pids).cpu - viewer0) / seconds }
 }
 
 /** The page scrolling itself at 60 frames a second: what the pipeline carries, whatever the input. */
@@ -211,8 +226,15 @@ async function pictureOf(w: World, box: Box) {
   await openIn(w, '/quality')
   await sleep(2_000)
   const picture = (await w.page.evaluate(() => {
+    /* The picture as the person sees it: the canvas stretched to the view's device pixels, as the compositor shows it. */
     const canvas = document.querySelector('[data-testid="viewer"] canvas') as HTMLCanvasElement
-    return { png: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
+    const shown = document.createElement('canvas')
+    shown.width = Math.round(canvas.clientWidth * devicePixelRatio)
+    shown.height = Math.round(canvas.clientHeight * devicePixelRatio)
+    const ctx = shown.getContext('2d')!
+    ctx.imageSmoothingQuality = 'low'
+    ctx.drawImage(canvas, 0, 0, shown.width, shown.height)
+    return { png: shown.toDataURL('image/png'), width: shown.width, height: shown.height }
   })) as { png: string; width: number; height: number }
   const last = (await draws(w)).at(-1)!
   const said = w.asked.filter((one) => one.startsWith('/size'))

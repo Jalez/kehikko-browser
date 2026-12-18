@@ -32,6 +32,7 @@ interface Row {
     scroll?: { fps: number; worstGap: number }
     auto?: { fps: number }
     cpu?: { module: number; viewer: number }
+    cpuAt60?: { module: number; viewer: number }
     picture?: { frameToCanvas?: number; laidOutAtView?: boolean }
   }
 }
@@ -62,6 +63,7 @@ function numbers(row: Row | undefined): Record<string, number | undefined> {
     wheelScrollWorstGapMs: m.scroll?.worstGap,
     selfScrollFps: m.auto?.fps,
     processorCores: (m.cpu?.module ?? NaN) + (m.cpu?.viewer ?? NaN),
+    processorCoresAt60: (m.cpuAt60?.module ?? NaN) + (m.cpuAt60?.viewer ?? NaN),
     frameToCanvas: m.picture?.frameToCanvas ?? NaN,
     laidOutAtView: m.picture?.laidOutAtView ? 1 : 0,
   }
