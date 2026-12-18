@@ -187,6 +187,9 @@ const FREEZE_IN_PAGE = `(() => { try {
   window[${JSON.stringify(PAUSED)}] = { media, style, animations, raf, cancel, held }
 } catch {} })()`
 
+/** What the warm-up shows, out of sight: a page of its own origin, so its renderer is a new process as a site's is. */
+const WARM_PAGE = 'data:text/html,<!doctype html><title>warm</title><body style="background:#fff"><p>warm</p>'
+
 /** Two real frames after the hold, so every frame callback already asked for has run (and been held). */
 const FRAMES_IN_PAGE = `new Promise((done) => { const was = window[${JSON.stringify(PAUSED)}]; const raf = was ? was.raf : window.requestAnimationFrame; raf.call(window, () => raf.call(window, done)) })`
 
@@ -432,8 +435,43 @@ export class Engine {
     const pages = context.pages()
     for (const page of pages) this.adopt(page, false)
     const first = pages[pages.length - 1] ?? (await context.newPage())
+    /* Before the first page is shown: a page opened in headless Chrome becomes the one in front. */
+    await Promise.race([this.warmUp(), new Promise((resolve) => setTimeout(resolve, 3_000))])
+    await first.bringToFront().catch(() => {})
     await this.focus(first)
     return context
+  }
+
+  /**
+   * A fresh Chrome pays once for the first page it shows: a renderer process started, its first frame
+   * composited, cast and encoded — measured at 0.4–0.6 s on a Mac runner against a warm one
+   * (`bench/smoothness.md`). Paid here, out of sight, while the browser starts, so the person's first page
+   * is shown as fast as their second. A page of its own, never adopted or shown, closed after.
+   */
+  private async warmUp(): Promise<void> {
+    const started = Date.now()
+    const quiet = await this.quietPage().catch(() => null)
+    if (!quiet) return
+    const { page, context } = quiet
+    try {
+      await page.goto(WARM_PAGE, { waitUntil: 'load', timeout: 10_000 })
+      const session = await context.newCDPSession(page)
+      const cast = new Promise<void>((resolve) => {
+        session.on('Page.screencastFrame', (event: { sessionId: number }) => {
+          void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
+          resolve()
+        })
+      })
+      await session.send('Page.startScreencast', { format: 'jpeg', quality: 75, everyNthFrame: 1 }).catch(() => {})
+      await Promise.race([cast, new Promise((resolve) => setTimeout(resolve, 3_000))])
+      await session.send('Page.stopScreencast').catch(() => {})
+      await session.detach().catch(() => {})
+      this.trace(`warm ${Date.now() - started}`)
+    } catch {
+      /* Warming is a nicety: a browser that cannot is still a browser. */
+    } finally {
+      await this.release(page)
+    }
   }
 
   /** Stop the browser; the profile stays on disk. */

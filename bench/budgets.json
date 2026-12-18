@@ -2,10 +2,10 @@
   "about": "Budgets for bench/smooth.ts on GitHub's ubuntu-latest runner (bench/budgets.ts). A change may only tighten one: lower a 'most', raise a 'least'. Set with headroom over the measured value, as the runner is noisy.",
   "scale 1": {
     "firstPaintMs": {
-      "most": 250
+      "most": 150
     },
     "uncoveredMs": {
-      "most": 400
+      "most": 300
     },
     "clickMedianMs": {
       "most": 30
@@ -43,10 +43,10 @@
   },
   "scale 2": {
     "firstPaintMs": {
-      "most": 250
+      "most": 150
     },
     "uncoveredMs": {
-      "most": 400
+      "most": 300
     },
     "clickMedianMs": {
       "most": 30

@@ -137,7 +137,7 @@ async function firstPaintOf(w: World, box: Box, scale: number) {
   const origin = ((await w.page.evaluate(() => performance.timeOrigin)) as number) + enterAt
   const trace = traced(w).filter((one) => one.at - origin >= -50)
   const step = (what: string, detail?: string) => (trace.find((one) => one.what === what && (!detail || one.detail.includes(detail)))?.at ?? NaN) - origin
-  const timeline = { heard: step('go', '/react'), request: step('request', '/react'), response: step('response', '/react'), commit: step('commit', '/react'), loaded: step('domcontentloaded'), firstFrame: step('frame'), state: step('state', '/react'), drawn: firstPaint, lifted: uncovered.after }
+  const timeline = { heard: step('go', '/react'), request: step('request', '/react'), response: step('response', '/react'), commit: step('commit', '/react'), loaded: step('domcontentloaded'), firstFrame: step('frame'), state: step('state', '/react'), drawn: firstPaint, castBeforeDrawn: Math.max(...trace.filter((one) => one.what === 'frame' && one.at - origin <= firstPaint).map((one) => one.at - origin)), lifted: uncovered.after }
   console.log(`first paint at ${scale}: ${JSON.stringify({ uncovered, timeline })}`)
   if (uncovered.needed !== 'nothing') await uncover(w)
   return { firstPaint, uncovered, timeline, frame: { width: firstGreen.w, height: firstGreen.h } }
@@ -291,10 +291,11 @@ export async function measureModule(scale: number) {
     const box = await viewerBox(w)
     const first = await firstPaintOf(w, box, scale)
     const inputs = await inputsOf(w, box)
-    const again = await againOf(w, box).catch(() => ({ firstPaint: NaN, request: NaN }))
     const scrolling = await wheelScrollOf(w, box)
     const auto = await selfScrollOf(w, box)
     const picture = await pictureOf(w, box)
+    /* Last: it leaves a short page open, and every measure above wants its own. */
+    const again = await againOf(w, box).catch(() => ({ firstPaint: NaN, request: NaN }))
     const { pageSaid, ...shown } = picture
     return { ...first, again, ...inputs, ...scrolling, auto, picture: shown, pageSaid }
   } finally {
