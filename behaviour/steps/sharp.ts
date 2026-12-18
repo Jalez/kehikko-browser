@@ -15,7 +15,16 @@ export const SHARP: StepDef[] = [
         const { picture, shown } = await sizes()
         return Math.abs(picture - shown) <= 1
       }, 5_000).catch(async (error) => {
-        throw new Error(`${error.message}; the picture is ${JSON.stringify(await sizes())}`)
+        /* What the engine did in those seconds: frames cast, sharp pictures taken (and how long each took), echoes dropped. */
+        const lately = Date.now() - 6_000
+        const trace = w
+          .said()
+          .split('\n')
+          .map((line) => /trace (\d+) (frame|sharp|echo)(?: (\S+))?/.exec(line))
+          .filter((m): m is RegExpExecArray => Boolean(m) && Number(m![1]) >= lately)
+        const count = (what: string) => trace.filter((m) => m[2] === what).length
+        const took = trace.filter((m) => m[2] === 'sharp').map((m) => m[3]).join(', ')
+        throw new Error(`${error.message}; the picture is ${JSON.stringify(await sizes())}; in the last 6 s the engine cast ${count('frame')} frames, took ${count('sharp')} sharp pictures (${took || 'none'} ms) and dropped ${count('echo')} echoes`)
       })
     },
   },
