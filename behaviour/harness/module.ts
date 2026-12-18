@@ -199,3 +199,18 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
     throw error
   }
 }
+
+/** What the engine did, for a failure to quote: its trace lines of the last seconds, newest last. */
+export function lately(w: World, seconds = 25): string {
+  const since = Date.now() - seconds * 1000
+  return w
+    .said()
+    .split('\n')
+    .filter((line) => {
+      const m = /trace (\d+) (\S+)/.exec(line)
+      return m && Number(m[1]) >= since && m[2] !== 'frame' && m[2] !== 'echo'
+    })
+    .map((line) => line.replace(/^.*trace \d+ /, ''))
+    .slice(-25)
+    .join(' | ')
+}
