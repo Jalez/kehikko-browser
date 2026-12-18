@@ -2,7 +2,7 @@ import { expect } from 'bun:test'
 
 import { turnWheel } from '../../bench/smooth/wheel.ts'
 import type { StepDef } from '../gherkin.ts'
-import { until, type World } from '../harness/module.ts'
+import { lately, until, type World } from '../harness/module.ts'
 
 /** The last `/<what>?…` the shown page asked the site for, as its query. */
 const lastSaid = (w: World, what: string) => {
@@ -24,7 +24,9 @@ export const WHEEL_AND_POINTER: StepDef[] = [
       const field = w.page.locator('input[data-slot="input"]').first()
       await field.fill(w.site(path))
       await field.press('Enter')
-      await until(`the ${which} page is loaded in Browser`, () => w.loads(path) === 1, 20_000)
+      await until(`the ${which} page is loaded in Browser`, () => w.loads(path) === 1, 20_000).catch((error: Error) => {
+        throw new Error(`${error.message}; loaded ${w.loads(path)} times; the engine: ${lately(w)}`)
+      })
       await until('Browser offers to go back from the page it shows', () => w.page.getByRole('button', { name: 'Back', exact: true }).isEnabled(), 10_000)
       /* Shown: its picture is on the view and nothing covers it, so the pointer and the wheel reach it.
          Laid out at the view's size, so a point on the view is the same point on the page. */
