@@ -6,6 +6,8 @@ import type { Frame } from './engine.ts'
 export const STILL_MS = 300
 /** A cast frame this soon after a sharp picture, with no input between, is the screenshot's own repaint. */
 export const ECHO_MS = 150
+/** Longest a screenshot may hold back what is cast while it is taken; a slower one is dropped. */
+export const HOLD_MS = 500
 /** After an echo was dropped, one more sharp picture this much later, in case the page did change in it. */
 export const CHECK_MS = 1_000
 
@@ -32,6 +34,7 @@ export class Sharpener {
   private sharpAt = 0
   private checked = false
   private taking = false
+  private takingSince = 0
   /** Cast while the screenshot was taken. */
   private echoes = new Set<string>()
   private generation = 0
@@ -45,8 +48,10 @@ export class Sharpener {
 
   /** A cast frame: pass it on unless a sharp picture already shows it. Returns whether it was passed on. */
   cast(frame: Frame): boolean {
-    /* Cast while a screenshot is being taken: the paint it asked for. */
-    if (this.taking) {
+    /* Cast while a screenshot is being taken: the paint it asked for, if it comes soon. A screenshot that
+       takes longer (a page still loading, a slow machine) never holds the page back: later frames are
+       shown as they come, and that screenshot is not. */
+    if (this.taking && Date.now() - this.takingSince <= HOLD_MS) {
       this.echoes.add(frame.data)
       return false
     }
@@ -94,13 +99,18 @@ export class Sharpener {
 
   private async take(check: boolean): Promise<void> {
     this.timer = null
+    /* One at a time: a screenshot that never comes back does not start a pile of them. */
+    if (this.taking) return
     const from = this.last
-    const generation = this.generation
     if (!from) return
+    const generation = this.generation
     const started = Date.now()
     this.taking = true
+    this.takingSince = started
     this.echoes.clear()
+    const slow = setTimeout(() => this.release(), HOLD_MS)
     const shot = (await this.session.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true } as never).catch(() => null)) as { data?: string } | null
+    clearTimeout(slow)
     this.taking = false
     const echoes = [...this.echoes]
     this.echoes.clear()
@@ -117,5 +127,16 @@ export class Sharpener {
     this.sharpAt = Date.now()
     this.show({ data: shot.data, width: from.width, height: from.height })
     if (echoes.length && !this.checked) this.arm(CHECK_MS)
+  }
+
+  /** The screenshot is slow: what was cast meanwhile is shown now, and the screenshot will not be. */
+  private release(): void {
+    const newest = [...this.echoes].at(-1)
+    this.echoes.clear()
+    if (!newest || !this.last) return
+    this.generation += 1
+    this.last = { ...this.last, data: newest }
+    this.show(this.last)
+    this.arm(STILL_MS)
   }
 }
