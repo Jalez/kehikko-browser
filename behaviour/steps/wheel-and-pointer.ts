@@ -18,7 +18,7 @@ const viewBox = async (w: World) => {
 
 export const WHEEL_AND_POINTER: StepDef[] = [
   {
-    says: /^Browser shows the (long|target) page$/,
+    says: /^Browser shows the (long|target|noise) page$/,
     run: async (w, which) => {
       const path = `/${which}`
       const field = w.page.locator('input[data-slot="input"]').first()

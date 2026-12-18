@@ -16,7 +16,7 @@ import type { CdpMux } from './cdp-mux.ts'
 import { CdpProxy } from './cdp-proxy.ts'
 import { Keeper, type Notice, type PageOps, type Revalidated } from './keep.ts'
 import { MachineReading } from './pressure.ts'
-import { Sharpener } from './sharp.ts'
+import { MOVING_QUALITY, Sharpener } from './sharp.ts'
 import { keepSettingsFor } from '../settings.ts'
 
 /**
@@ -498,6 +498,8 @@ export class Engine {
       if (frame !== page.mainFrame()) return
       if (page === this.current) this.trace(`commit ${frame.url()}`)
       if (page === this.current) this.frameSinceCommit = false
+      /* A new document: its first frame is the page itself, never the echo of a still picture just taken. */
+      if (page === this.current) this.sharp?.input()
       const url = frame.url()
       /* A page can still send its main frame somewhere this module does not show. */
       if (!allowedUrl(url) && !url.startsWith('blob:') && !url.startsWith('chrome-error:')) {
@@ -588,7 +590,7 @@ export class Engine {
       this.newestFrame = frame
       this.frameSinceCommit = true
       for (const one of this.listeners) one.frame?.(frame)
-    }, (what) => this.trace(what))
+    }, (what) => this.trace(what), () => this.size)
     this.sharp = sharp
     session.on('Page.screencastFrame', (event: { data: string; sessionId: number; metadata: { deviceWidth?: number; deviceHeight?: number } }) => {
       void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
@@ -630,7 +632,7 @@ export class Engine {
       await session
         .send('Page.startScreencast', {
           format: 'jpeg',
-          quality: 75,
+          quality: MOVING_QUALITY,
           maxWidth: Math.round(this.size.width * this.size.scale),
           maxHeight: Math.round(this.size.height * this.size.scale),
           everyNthFrame: 1,
@@ -1016,6 +1018,7 @@ export class Engine {
     const address = normaliseAddress(typed)
     if (!address.ok) throw new Error(address.why)
     this.trace(`go ${address.url}`)
+    this.sharp?.input()
     const page = await this.page()
     try {
       await page.goto(address.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })

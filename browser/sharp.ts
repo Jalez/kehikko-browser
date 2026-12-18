@@ -13,9 +13,15 @@ export const HOLD_MS = 500
 export const CHECK_MS = 1_000
 /** A screenshot not back by then is given up, so it never holds the ones after it. */
 export const GIVE_UP_MS = 3_000
+/** The JPEG quality Chrome casts at (`engine.ts`): lighter than a still picture needs, since a moving page
+    is not looked at closely. The still picture that follows is taken at `STILL_QUALITY`. */
+export const MOVING_QUALITY = 50
+export const STILL_QUALITY = 90
 
 /**
- * A still page shown at the screen's full sharpness.
+ * A still page shown at its best: at the screen's full sharpness with Sharp text on (Retina), and clean
+ * otherwise (`asked`): Chrome casts at `MOVING_QUALITY`, light while the page moves, and a still page is
+ * taken again at `STILL_QUALITY`.
  *
  * Chrome casts frames at CSS pixels whatever the device pixel ratio (`bench/smoothness.md`), so on a
  * Retina screen every cast frame is half the pixels the view shows. Casting is right while the page
@@ -48,6 +54,8 @@ export class Sharpener {
     private readonly scale: () => number,
     private readonly show: (frame: Frame) => void,
     private readonly trace: (what: string) => void = () => {},
+    /** The viewport in CSS pixels and the device pixel ratio Chrome draws it at, whatever `scale` says. */
+    private readonly device: () => { scale: number; width: number; height: number } = () => ({ scale: 1, width: 0, height: 0 }),
   ) {}
 
   /** A cast frame: pass it on unless a sharp picture already shows it. Returns whether it was passed on. */
@@ -93,6 +101,21 @@ export class Sharpener {
     if (!this.stands.size || !this.last) return
     this.stands.clear()
     this.show(this.last)
+    /* The clean picture in its place, once the page is still. */
+    this.arm(STILL_MS)
+  }
+
+  /**
+   * What a still picture is asked as, from the compositor's surface: at the screen's own pixels with Sharp text
+   * on (Retina), and otherwise at CSS pixels (scaled down from a Retina surface) at `STILL_QUALITY`, in place
+   * of the cast's lighter `MOVING_QUALITY`. Not `fromSurface: false`, though it costs Chrome's drawing nothing
+   * after: on macOS headless that screenshot never comes back.
+   */
+  private asked(): Record<string, unknown> {
+    if (this.scale() > 1) return { format: 'jpeg', quality: 85, optimizeForSpeed: true }
+    const { scale, width, height } = this.device()
+    const clip = scale > 1 ? { clip: { x: 0, y: 0, width, height, scale: 1 / scale } } : {}
+    return { format: 'jpeg', quality: STILL_QUALITY, optimizeForSpeed: true, ...clip }
   }
 
   /** Stop waiting: the session is going, or the page is out of sight. */
@@ -107,7 +130,6 @@ export class Sharpener {
   private arm(ms: number): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    if (this.scale() <= 1) return
     const check = this.stands.size > 0
     this.timer = setTimeout(() => void this.take(check), ms)
   }
@@ -131,7 +153,7 @@ export class Sharpener {
     /* A screenshot that never comes back would hold every later one: it is given up after GIVE_UP_MS. */
     let why = 'failed'
     const shot = (await Promise.race([
-      this.session.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true } as never).catch((error: unknown) => {
+      this.session.send('Page.captureScreenshot', this.asked() as never).catch((error: unknown) => {
         why = error instanceof Error ? error.message.split('\n')[0]!.slice(0, 80) : 'failed'
         return null
       }),
@@ -157,7 +179,7 @@ export class Sharpener {
       }
       return
     }
-    this.trace(`sharp ${Date.now() - started}`)
+    this.trace(`${this.scale() > 1 ? 'sharp' : 'clean'} ${Date.now() - started}`)
     if (check) this.checked = true
     this.stands.add(from.data)
     for (const one of echoes) this.stands.add(one)
