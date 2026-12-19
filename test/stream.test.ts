@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import { socketFence } from 'kehikot-module-protocol/run'
 
-import type { Engine, Listener } from '../browser/engine.ts'
+import { lately } from '../behaviour/harness/module.ts'
+import { Engine, type Listener } from '../browser/engine.ts'
 import { fenced, streamSession, streamSockets, type Connection } from '../browser/stream.ts'
 import { FRAME_HEAD, frameMessage, readFrame } from '../src/lib/frame.ts'
 
@@ -140,6 +141,30 @@ describe('the stream session, the same on Vite and on the built server', () => {
     held.heard(JSON.stringify({ t: 'go', url: 'https://example.test/' }))
     await Bun.sleep(0)
     expect(told).toEqual(['resize 800x600', 'go https://example.test/'])
+  })
+
+  test('a rejected goto is visible even without a request or commit', async () => {
+    const lines: string[] = []
+    const engine = new Engine(() => 0, (line) => lines.push(line), { KEHIKOT_BROWSER_TRACE: '1' })
+    engine.page = async () => ({ goto: async () => { throw new Error('test failure') } }) as unknown as Awaited<ReturnType<Engine['page']>>
+    await expect(engine.navigate('https://example.test/')).rejects.toThrow('test failure')
+    expect(lines.map((line) => line.replace(/^trace \d+ /, ''))).toEqual(['go https://example.test/', 'goto', 'goto failed test failure'])
+  })
+
+  test('failure evidence keeps cast errors and distinguishes skipped, pending and received frames', () => {
+    const { engine, listener } = watchedEngine()
+    const { conn, frames } = connection()
+    const lines = ['cast start failed CDP', 'goto failed interrupted']
+    engine.traceDelivery = (what) => lines.push(`delivery ${what}`)
+    streamSession(conn, engine, 't').heard(JSON.stringify({ t: 'hello', ticket: 't' }))
+    listener()!.frame!(frame)
+    for (let i = 0; i < 30; i++) listener()!.frame!(frame)
+    frames[0]!.done()
+    listener()!.frame!(frame)
+    const said = () => lines.map((event) => `trace ${Date.now()} ${event}`).join('\n')
+    expect(lately({ said, received: () => 1 })).toBe(
+      'cast start failed CDP | goto failed interrupted (scenario totals: delivery send=2, delivery busy=30, delivery sent=1, received=1)',
+    )
   })
 
   test('a frame is sent only after the last one left', () => {

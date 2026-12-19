@@ -288,6 +288,10 @@ export class Engine {
 
   /** `KEHIKOT_BROWSER_TRACE=1`: when each step of showing a page happened, wall clock in ms, for `bench/smooth.ts`. */
   private readonly tracing: boolean
+  traceDelivery(outcome: 'hidden' | 'busy' | 'closed' | 'behind' | 'send' | 'sent'): void {
+    if (this.tracing) this.trace(`delivery ${outcome}`)
+  }
+
   private trace(what: string): void {
     if (this.tracing) this.log(`trace ${Date.now()} ${what}`)
   }
@@ -695,7 +699,8 @@ export class Engine {
     const session = this.session
     if (!session) return
     if (on) {
-      if (this.casting) await session.send('Page.stopScreencast').catch(() => {})
+      if (this.casting) await this.stopCast(session)
+      this.trace(`cast start ${this.size.width}x${this.size.height}@${this.size.scale}`)
       this.casting = true
       await session
         .send('Page.startScreencast', {
@@ -705,12 +710,18 @@ export class Engine {
           maxHeight: Math.round(this.size.height * this.size.scale),
           everyNthFrame: 1,
         })
-        .catch(() => {})
+        .then(() => this.trace('cast started'), (error) => this.trace(`cast start failed ${String(error).split('\n')[0]}`))
     } else if (this.casting) {
       this.casting = false
       this.sharp?.stop()
-      await session.send('Page.stopScreencast').catch(() => {})
+      await this.stopCast(session)
     }
+  }
+
+  private stopCast(session: CDPSession): Promise<void> {
+    this.trace('cast stop')
+    return session.send('Page.stopScreencast')
+      .then(() => this.trace('cast stopped'), (error) => this.trace(`cast stop failed ${String(error).split('\n')[0]}`))
   }
 
   /** What the page in front says about itself, sent to every viewer when it changes. Coalesced. */
@@ -1093,12 +1104,20 @@ export class Engine {
     if (!address.ok) throw new Error(address.why)
     this.trace(`go ${address.url}`)
     this.sharp?.input()
-    const page = await this.page()
+    let page: Page
     try {
+      page = await this.page()
+    } catch (error) {
+      this.trace(`page failed ${String(error).split('\n')[0]}`)
+      throw error
+    }
+    try {
+      this.trace('goto')
       await page.goto(address.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
       this.trace('domcontentloaded')
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n')[0]! : String(error)
+      this.trace(`goto failed ${message}`)
       if (!/interrupted by another navigation|net::ERR_ABORTED/.test(message)) throw new Error(`Could not open ${address.url}: ${message}`)
     }
     return this.settled()
