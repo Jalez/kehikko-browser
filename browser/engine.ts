@@ -241,6 +241,7 @@ export class Engine {
   private dialog: Dialog | null = null
   private dialogTimer: ReturnType<typeof setTimeout> | null = null
   private casting = false
+  private castRevision = 0
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
   /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
   private newestFrame: Frame | null = null
@@ -371,6 +372,7 @@ export class Engine {
     this.current = null
     this.context = null
     this.session = null
+    this.casting = false
     this.sessionPage = null
     this.lastState = { url: BLANK, title: '', loading: false, canBack: false, canForward: false }
   }
@@ -489,6 +491,7 @@ export class Engine {
       this.starting = null
       this.current = null
       this.session = null
+      this.casting = false
       this.sessionPage = null
       this.keeper = null
       this.frozen.clear()
@@ -645,6 +648,7 @@ export class Engine {
     if (this.sessionPage === page && this.session) return
     const old = this.session
     this.session = null
+    this.casting = false
     this.sessionPage = page
     this.frameSinceCommit = false
     if (old) await old.detach().catch(() => {})
@@ -677,8 +681,7 @@ export class Engine {
     const before = this.handover.get(page)
     this.handover.delete(page)
     if (before) await before.detach().catch(() => {})
-    this.casting = false
-    if (this.anyoneLooking()) await this.cast(true)
+    if (session === this.session && this.anyoneLooking()) await this.cast(true)
   }
 
   private async applySize(session: CDPSession | null = this.session): Promise<void> {
@@ -698,19 +701,25 @@ export class Engine {
     if (this.native) return
     const session = this.session
     if (!session) return
+    const revision = ++this.castRevision
     if (on) {
       if (this.casting) await this.stopCast(session)
+      if (revision !== this.castRevision || session !== this.session) return
       this.trace(`cast start ${this.size.width}x${this.size.height}@${this.size.scale}`)
       this.casting = true
-      await session
-        .send('Page.startScreencast', {
+      try {
+        await session.send('Page.startScreencast', {
           format: 'jpeg',
           quality: MOVING_QUALITY,
           maxWidth: Math.round(this.size.width * this.size.scale),
           maxHeight: Math.round(this.size.height * this.size.scale),
           everyNthFrame: 1,
         })
-        .then(() => this.trace('cast started'), (error) => this.trace(`cast start failed ${String(error).split('\n')[0]}`))
+        this.trace('cast started')
+      } catch (error) {
+        if (revision === this.castRevision && session === this.session) this.casting = false
+        this.trace(`cast start failed ${String(error).split('\n')[0]}`)
+      }
     } else if (this.casting) {
       this.casting = false
       this.sharp?.stop()
@@ -773,11 +782,15 @@ export class Engine {
    * ------------------------------------------------------------------ */
 
   watch(listener: Listener): () => void {
+    // A cold attach starts the cast for everyone already waiting. Only a later viewer needs a fresh frame.
+    const revision = this.castRevision
     this.listeners.add(listener)
     listener.status?.(this.status)
     listener.page?.(this.lastState)
     void this.ready()
-      .then(() => (this.anyoneLooking() ? this.cast(true) : undefined))
+      .then(() => {
+        if (revision === this.castRevision && this.listeners.has(listener) && this.anyoneLooking()) return this.cast(true)
+      })
       .then(() => this.pushState())
       .catch(() => {})
     return () => {

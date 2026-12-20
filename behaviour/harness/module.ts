@@ -136,6 +136,26 @@ function startModule(port: number, scratch: string): ChildProcess {
   return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
+function monitorStream(page: Page): () => number {
+  let received = 0
+  /* Count pictures reaching the module independently of its decoder and canvas. */
+  page.on('websocket', (socket) => {
+    if (!new URL(socket.url()).pathname.endsWith('/stream')) return
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string' && payload.length >= FRAME_HEAD && payload.readUInt32LE(8) === 0)
+        received++
+    })
+  })
+  /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
+  if (process.env.BEHAVIOUR_DEBUG === '1')
+    page.on('websocket', (socket) => {
+      const line = (way: string) => (frame: { payload: string | Buffer }) => typeof frame.payload === 'string' && !frame.payload.includes('"t":"mouse"') && console.log(way, frame.payload.slice(0, 200))
+      socket.on('framesent', line('page >'))
+      socket.on('framereceived', line('page <'))
+    })
+  return () => received
+}
+
 export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const scratch = mkdtempSync(join(tmpdir(), 'kehikko-browser-behaviour-'))
   const site = await startSite(options.pages ?? {})
@@ -175,24 +195,9 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       deviceScaleFactor: options.scale ?? 1,
       extraHTTPHeaders: { authorization: `Bearer ${SECRET}` },
     })
-    let received = 0
-    /* Count pictures reaching the module independently of its decoder and canvas. */
-    page.on('websocket', (socket) => {
-      if (!new URL(socket.url()).pathname.endsWith('/stream')) return
-      socket.on('framereceived', ({ payload }) => {
-        if (typeof payload !== 'string' && payload.length >= FRAME_HEAD && payload.readUInt32LE(8) === 0)
-          received++
-      })
-    })
+    const received = monitorStream(page)
     if (options.init) await page.addInitScript(options.init)
     page.on('pageerror', (error) => problems.push(`the module's page: ${error.message}`))
-    /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
-    if (process.env.BEHAVIOUR_DEBUG === '1')
-      page.on('websocket', (socket) => {
-        const line = (way: string) => (frame: { payload: string | Buffer }) => typeof frame.payload === 'string' && !frame.payload.includes('"t":"mouse"') && console.log(way, frame.payload.slice(0, 200))
-        socket.on('framesent', line('page >'))
-        socket.on('framereceived', line('page <'))
-      })
     /* Vite may reload the page while it optimises its dependencies on a cold start, after the page looked
        ready: settled when a second and a half passes with the page still and no reload. */
     let loads = 0
@@ -214,7 +219,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       asked: site.asked,
       kept: new Map(),
       pid: module.pid ?? 0,
-      received: () => received,
+      received,
       said: () => said.join(''),
       problems: () => problems.splice(0),
       end,

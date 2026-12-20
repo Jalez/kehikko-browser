@@ -261,3 +261,65 @@ describe('the stream on Bun’s WebSocket', () => {
     }
   })
 })
+
+/** Run the real focus and watch paths against a recording CDP session. */
+function castEngine(start: () => Promise<void> = async () => {}) {
+  const calls: string[] = []
+  const session = {
+    on() {},
+    async send(method: string, params?: { maxWidth: number }) {
+      if (method === 'Page.stopScreencast') calls.push('stop')
+      if (method === 'Page.startScreencast') {
+        calls.push(`start ${params!.maxWidth}`)
+        await start()
+      }
+    },
+  }
+  const engine = new Engine(() => 0)
+  engine['pushState'] = () => {}
+  engine['launch'] = async () => {
+    const context = { newCDPSession: async () => session } as unknown as Awaited<ReturnType<Engine['ready']>>
+    engine['context'] = context
+    await engine['focus']({} as Awaited<ReturnType<Engine['page']>>)
+    return context
+  }
+  return { engine, calls }
+}
+
+test('cold watch keeps the attached cast, resize and reconnect request fresh frames', async () => {
+  const { engine, calls } = castEngine()
+  await engine.resize({ width: 800, height: 600 }, 1)
+  const viewer = {}
+  const leave = engine.watch(viewer)
+  await Bun.sleep(0)
+  expect(calls.splice(0)).toEqual(['start 800'])
+  await engine.resize({ width: 770, height: 550 }, 2)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  await engine.shown(viewer, false)
+  await engine.shown(viewer, true)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  leave()
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toEqual(['stop', 'start 1540'])
+})
+
+test('failed cold capture stays stopped until a viewer reconnects', async () => {
+  let failed = true
+  const { engine, calls } = castEngine(async () => {
+    if (failed) throw new Error('Not attached to an active page')
+  })
+  const leave = engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toHaveLength(1)
+  expect(engine['casting']).toBe(false)
+  leave()
+  failed = false
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toHaveLength(2)
+  expect(engine['casting']).toBe(true)
+})
