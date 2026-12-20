@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import { socketFence } from 'kehikot-module-protocol/run'
 
-import type { Engine, Listener } from '../browser/engine.ts'
+import { lately } from '../behaviour/harness/module.ts'
+import { Engine, type Listener } from '../browser/engine.ts'
 import { fenced, streamSession, streamSockets, type Connection } from '../browser/stream.ts'
 import { FRAME_HEAD, frameMessage, readFrame } from '../src/lib/frame.ts'
 
@@ -142,6 +143,30 @@ describe('the stream session, the same on Vite and on the built server', () => {
     expect(told).toEqual(['resize 800x600', 'go https://example.test/'])
   })
 
+  test('a rejected goto is visible even without a request or commit', async () => {
+    const lines: string[] = []
+    const engine = new Engine(() => 0, (line) => lines.push(line), { KEHIKOT_BROWSER_TRACE: '1' })
+    engine.page = async () => ({ goto: async () => { throw new Error('test failure') } }) as unknown as Awaited<ReturnType<Engine['page']>>
+    await expect(engine.navigate('https://example.test/')).rejects.toThrow('test failure')
+    expect(lines.map((line) => line.replace(/^trace \d+ /, ''))).toEqual(['go https://example.test/', 'goto', 'goto failed test failure'])
+  })
+
+  test('failure evidence keeps cast errors and distinguishes skipped, pending and received frames', () => {
+    const { engine, listener } = watchedEngine()
+    const { conn, frames } = connection()
+    const lines = ['cast start failed CDP', 'goto failed interrupted']
+    engine.traceDelivery = (what) => lines.push(`delivery ${what}`)
+    streamSession(conn, engine, 't').heard(JSON.stringify({ t: 'hello', ticket: 't' }))
+    listener()!.frame!(frame)
+    for (let i = 0; i < 30; i++) listener()!.frame!(frame)
+    frames[0]!.done()
+    listener()!.frame!(frame)
+    const said = () => lines.map((event) => `trace ${Date.now()} ${event}`).join('\n')
+    expect(lately({ said, received: () => 1 })).toBe(
+      'cast start failed CDP | goto failed interrupted (scenario totals: delivery send=2, delivery busy=30, delivery sent=1, received=1)',
+    )
+  })
+
   test('a frame is sent only after the last one left', () => {
     const { engine, listener } = watchedEngine()
     const { conn, frames } = connection()
@@ -235,4 +260,66 @@ describe('the stream on Bun’s WebSocket', () => {
       expect(socketFence(headers, 8020).ok).toBe(fenced(one, 8020).ok)
     }
   })
+})
+
+/** Run the real focus and watch paths against a recording CDP session. */
+function castEngine(start: () => Promise<void> = async () => {}) {
+  const calls: string[] = []
+  const session = {
+    on() {},
+    async send(method: string, params?: { maxWidth: number }) {
+      if (method === 'Page.stopScreencast') calls.push('stop')
+      if (method === 'Page.startScreencast') {
+        calls.push(`start ${params!.maxWidth}`)
+        await start()
+      }
+    },
+  }
+  const engine = new Engine(() => 0)
+  engine['pushState'] = () => {}
+  engine['launch'] = async () => {
+    const context = { newCDPSession: async () => session } as unknown as Awaited<ReturnType<Engine['ready']>>
+    engine['context'] = context
+    await engine['focus']({} as Awaited<ReturnType<Engine['page']>>)
+    return context
+  }
+  return { engine, calls }
+}
+
+test('cold watch keeps the attached cast, resize and reconnect request fresh frames', async () => {
+  const { engine, calls } = castEngine()
+  await engine.resize({ width: 800, height: 600 }, 1)
+  const viewer = {}
+  const leave = engine.watch(viewer)
+  await Bun.sleep(0)
+  expect(calls.splice(0)).toEqual(['start 800'])
+  await engine.resize({ width: 770, height: 550 }, 2)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  await engine.shown(viewer, false)
+  await engine.shown(viewer, true)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  leave()
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls.splice(0)).toEqual(['stop', 'start 1540'])
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toEqual(['stop', 'start 1540'])
+})
+
+test('failed cold capture stays stopped until a viewer reconnects', async () => {
+  let failed = true
+  const { engine, calls } = castEngine(async () => {
+    if (failed) throw new Error('Not attached to an active page')
+  })
+  const leave = engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toHaveLength(1)
+  expect(engine['casting']).toBe(false)
+  leave()
+  failed = false
+  engine.watch({})
+  await Bun.sleep(0)
+  expect(calls).toHaveLength(2)
+  expect(engine['casting']).toBe(true)
 })

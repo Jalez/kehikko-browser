@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 import { chromium, type Browser, type Page } from 'playwright-core'
 
+import { FRAME_HEAD } from '../../src/lib/frame.ts'
 import { findExecutable } from '../../browser/chrome.ts'
 
 /**
@@ -33,6 +34,7 @@ export interface World {
   kept: Map<string, unknown>
   /** What the module has written to its output so far. */
   said(): string
+  received(): number
   /** The module's own process: the server, and the Chrome it starts under it. */
   pid: number
   /** What went wrong behind the scenario: errors in the module's page. */
@@ -134,6 +136,26 @@ function startModule(port: number, scratch: string): ChildProcess {
   return spawn('bunx', ['vite', '--port', String(port), '--strictPort'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
+function monitorStream(page: Page): () => number {
+  let received = 0
+  /* Count pictures reaching the module independently of its decoder and canvas. */
+  page.on('websocket', (socket) => {
+    if (!new URL(socket.url()).pathname.endsWith('/stream')) return
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string' && payload.length >= FRAME_HEAD && payload.readUInt32LE(8) === 0)
+        received++
+    })
+  })
+  /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
+  if (process.env.BEHAVIOUR_DEBUG === '1')
+    page.on('websocket', (socket) => {
+      const line = (way: string) => (frame: { payload: string | Buffer }) => typeof frame.payload === 'string' && !frame.payload.includes('"t":"mouse"') && console.log(way, frame.payload.slice(0, 200))
+      socket.on('framesent', line('page >'))
+      socket.on('framereceived', line('page <'))
+    })
+  return () => received
+}
+
 export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const scratch = mkdtempSync(join(tmpdir(), 'kehikko-browser-behaviour-'))
   const site = await startSite(options.pages ?? {})
@@ -173,15 +195,9 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       deviceScaleFactor: options.scale ?? 1,
       extraHTTPHeaders: { authorization: `Bearer ${SECRET}` },
     })
+    const received = monitorStream(page)
     if (options.init) await page.addInitScript(options.init)
     page.on('pageerror', (error) => problems.push(`the module's page: ${error.message}`))
-    /* BEHAVIOUR_DEBUG=1: what the module's page and its server say to each other, frames left out. */
-    if (process.env.BEHAVIOUR_DEBUG === '1')
-      page.on('websocket', (socket) => {
-        const line = (way: string) => (frame: { payload: string | Buffer }) => typeof frame.payload === 'string' && !frame.payload.includes('"t":"mouse"') && console.log(way, frame.payload.slice(0, 200))
-        socket.on('framesent', line('page >'))
-        socket.on('framereceived', line('page <'))
-      })
     /* Vite may reload the page while it optimises its dependencies on a cold start, after the page looked
        ready: settled when a second and a half passes with the page still and no reload. */
     let loads = 0
@@ -203,6 +219,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       asked: site.asked,
       kept: new Map(),
       pid: module.pid ?? 0,
+      received,
       said: () => said.join(''),
       problems: () => problems.splice(0),
       end,
@@ -214,16 +231,19 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
 }
 
 /** What the engine did, for a failure to quote: its trace lines of the last seconds, newest last. */
-export function lately(w: World, seconds = 25): string {
+export function lately(w: Pick<World, 'said' | 'received'>, seconds = 25): string {
   const since = Date.now() - seconds * 1000
-  return w
-    .said()
-    .split('\n')
-    .filter((line) => {
-      const m = /trace (\d+) (\S+)/.exec(line)
-      return m && Number(m[1]) >= since && m[2] !== 'frame' && m[2] !== 'echo'
-    })
-    .map((line) => line.replace(/^.*trace \d+ /, ''))
-    .slice(-25)
-    .join(' | ')
+  const events: string[] = []
+  const counts = new Map<string, number>()
+  for (const line of w.said().split('\n')) {
+    const m = /trace (\d+) (.+)/.exec(line)
+    if (!m) continue
+    const event = m[2]!
+    const kind = /^(frame|echo|delivery \w+)\b/.exec(event)?.[1]
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1)
+    else if (Number(m[1]) >= since || event.startsWith('cast ')) events.push(event)
+  }
+  counts.set('received', w.received())
+  const totals = [...counts].map(([key, n]) => `${key}=${n}`).join(', ')
+  return `${events.slice(-25).join(' | ')} (scenario totals: ${totals})`
 }

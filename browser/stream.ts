@@ -234,9 +234,12 @@ export function streamSession(ws: Connection, engine: Engine, ticket: string, pa
   const listener: Listener = {
     frame(frame) {
       /* A slow viewer skips frames rather than queueing seconds of them. */
-      if (hidden || busy || !ws.open() || ws.buffered() > BEHIND) return
+      const skip = hidden ? 'hidden' : busy ? 'busy' : !ws.open() ? 'closed' : ws.buffered() > BEHIND ? 'behind' : null
+      if (skip) return engine.traceDelivery?.(skip)
+      engine.traceDelivery?.('send')
       busy = true
       ws.sendFrame(frameMessage(frame), () => {
+        engine.traceDelivery?.('sent')
         busy = false
       })
     },

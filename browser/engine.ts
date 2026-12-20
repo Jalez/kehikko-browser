@@ -241,6 +241,7 @@ export class Engine {
   private dialog: Dialog | null = null
   private dialogTimer: ReturnType<typeof setTimeout> | null = null
   private casting = false
+  private castRevision = 0
   private lastState: PageState = { url: BLANK, title: '', canBack: false, canForward: false, loading: false }
   /* The newest frame cast, and whether it came after the page in front last committed a navigation. */
   private newestFrame: Frame | null = null
@@ -288,6 +289,10 @@ export class Engine {
 
   /** `KEHIKOT_BROWSER_TRACE=1`: when each step of showing a page happened, wall clock in ms, for `bench/smooth.ts`. */
   private readonly tracing: boolean
+  traceDelivery(outcome: 'hidden' | 'busy' | 'closed' | 'behind' | 'send' | 'sent'): void {
+    if (this.tracing) this.trace(`delivery ${outcome}`)
+  }
+
   private trace(what: string): void {
     if (this.tracing) this.log(`trace ${Date.now()} ${what}`)
   }
@@ -367,6 +372,7 @@ export class Engine {
     this.current = null
     this.context = null
     this.session = null
+    this.casting = false
     this.sessionPage = null
     this.lastState = { url: BLANK, title: '', loading: false, canBack: false, canForward: false }
   }
@@ -485,6 +491,7 @@ export class Engine {
       this.starting = null
       this.current = null
       this.session = null
+      this.casting = false
       this.sessionPage = null
       this.keeper = null
       this.frozen.clear()
@@ -641,6 +648,7 @@ export class Engine {
     if (this.sessionPage === page && this.session) return
     const old = this.session
     this.session = null
+    this.casting = false
     this.sessionPage = page
     this.frameSinceCommit = false
     if (old) await old.detach().catch(() => {})
@@ -673,8 +681,7 @@ export class Engine {
     const before = this.handover.get(page)
     this.handover.delete(page)
     if (before) await before.detach().catch(() => {})
-    this.casting = false
-    if (this.anyoneLooking()) await this.cast(true)
+    if (session === this.session && this.anyoneLooking()) await this.cast(true)
   }
 
   private async applySize(session: CDPSession | null = this.session): Promise<void> {
@@ -694,23 +701,36 @@ export class Engine {
     if (this.native) return
     const session = this.session
     if (!session) return
+    const revision = ++this.castRevision
     if (on) {
-      if (this.casting) await session.send('Page.stopScreencast').catch(() => {})
+      if (this.casting) await this.stopCast(session)
+      if (revision !== this.castRevision || session !== this.session) return
+      this.trace(`cast start ${this.size.width}x${this.size.height}@${this.size.scale}`)
       this.casting = true
-      await session
-        .send('Page.startScreencast', {
+      try {
+        await session.send('Page.startScreencast', {
           format: 'jpeg',
           quality: MOVING_QUALITY,
           maxWidth: Math.round(this.size.width * this.size.scale),
           maxHeight: Math.round(this.size.height * this.size.scale),
           everyNthFrame: 1,
         })
-        .catch(() => {})
+        this.trace('cast started')
+      } catch (error) {
+        if (revision === this.castRevision && session === this.session) this.casting = false
+        this.trace(`cast start failed ${String(error).split('\n')[0]}`)
+      }
     } else if (this.casting) {
       this.casting = false
       this.sharp?.stop()
-      await session.send('Page.stopScreencast').catch(() => {})
+      await this.stopCast(session)
     }
+  }
+
+  private stopCast(session: CDPSession): Promise<void> {
+    this.trace('cast stop')
+    return session.send('Page.stopScreencast')
+      .then(() => this.trace('cast stopped'), (error) => this.trace(`cast stop failed ${String(error).split('\n')[0]}`))
   }
 
   /** What the page in front says about itself, sent to every viewer when it changes. Coalesced. */
@@ -762,11 +782,15 @@ export class Engine {
    * ------------------------------------------------------------------ */
 
   watch(listener: Listener): () => void {
+    // A cold attach starts the cast for everyone already waiting. Only a later viewer needs a fresh frame.
+    const revision = this.castRevision
     this.listeners.add(listener)
     listener.status?.(this.status)
     listener.page?.(this.lastState)
     void this.ready()
-      .then(() => (this.anyoneLooking() ? this.cast(true) : undefined))
+      .then(() => {
+        if (revision === this.castRevision && this.listeners.has(listener) && this.anyoneLooking()) return this.cast(true)
+      })
       .then(() => this.pushState())
       .catch(() => {})
     return () => {
@@ -1093,12 +1117,20 @@ export class Engine {
     if (!address.ok) throw new Error(address.why)
     this.trace(`go ${address.url}`)
     this.sharp?.input()
-    const page = await this.page()
+    let page: Page
     try {
+      page = await this.page()
+    } catch (error) {
+      this.trace(`page failed ${String(error).split('\n')[0]}`)
+      throw error
+    }
+    try {
+      this.trace('goto')
       await page.goto(address.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
       this.trace('domcontentloaded')
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n')[0]! : String(error)
+      this.trace(`goto failed ${message}`)
       if (!/interrupted by another navigation|net::ERR_ABORTED/.test(message)) throw new Error(`Could not open ${address.url}: ${message}`)
     }
     return this.settled()
