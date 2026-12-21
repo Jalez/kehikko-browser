@@ -1,6 +1,6 @@
 import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { headerItems } from '../src/app.tsx'
 import { Browser } from './hosted.tsx'
@@ -120,6 +120,21 @@ describe('the header it declares', () => {
 })
 
 describe('the page', () => {
+  test('the empty view arriving between typing and Enter keeps the toolbar address', async () => {
+    const s = fakeStream()
+    render(<Browser host={host({ where: 'unhosted' })} api={fakeApi()} makeStream={s.make} />)
+    const field = screen.getByLabelText<HTMLInputElement>('Address')
+    const url = 'https://example.org/shown'
+    field.focus()
+    fireEvent.change(field, { target: { value: url } })
+    act(() => s.events().status?.({ state: 'ready', why: null, endpoint: null }))
+    await screen.findByTestId('empty-space')
+    expect(field.value).toBe(url)
+    expect(document.activeElement === field).toBe(true)
+    fireEvent.submit(field.form!)
+    expect(s.sent.filter((message) => message.t === 'go')).toEqual([{ t: 'go', url }])
+  })
+
   test('draws an address bar, and its own header control where no host draws the header', () => {
     const s = fakeStream()
     render(<Browser host={host({ where: 'unhosted' })} api={fakeApi()} makeStream={s.make} />)
