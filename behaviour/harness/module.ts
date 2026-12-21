@@ -87,6 +87,7 @@ const SAYS_SIZE = `<script>(() => { const say = () => new Image().src = '/size?w
 /** Pages every scenario's site has, besides a small page of its own at any other path. */
 const SITE_PAGES: Record<string, string> = {
   /* Tall, and says how far it is scrolled once it stops (`/scrolled?y=…`). */
+  '/form': '<form action="/submitted"><input aria-label="Message" name="message"><button>Send</button></form>',
   '/long': `<!doctype html><title>A long page</title><style>body{margin:0}div{height:100px;border-bottom:1px solid #ccc}</style>${'<div></div>'.repeat(400)}` +
     `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => new Image().src = '/scrolled?y=' + Math.round(scrollY), 150) })</script>${SAYS_SIZE}`,
   /* A target 100 pixels square at 200, 150, and where a click fell (`/clicked?x=…&y=…&on=…`). */

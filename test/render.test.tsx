@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
@@ -7,6 +8,8 @@ import type { Saved } from '../src/lib/saved.ts'
 import type { Api, Endpoint } from '../src/wire/api.ts'
 import type { Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host, Kept } from '../src/wire/use-kehikot.ts'
+
+const { journey, runJourneys } = journeys('render.test.tsx.feature')
 
 afterEach(cleanup)
 
@@ -130,33 +133,36 @@ describe('the page', () => {
     expect(screen.queryByRole('button', { name: /^Menu/ })).toBeNull()
   })
 
-  test('a Go press opens the saved address', async () => {
+  journey('I choose a saved address', 'the saved page opens', async function* () {
     const s = fakeStream()
     const pressRef = { current: (_: { item: string; value?: string | boolean }) => undefined as string | void }
     render(<Browser host={host()} api={fakeApi()} makeStream={s.make} pressRef={pressRef} />)
+    yield
     await waitFor(() => expect(pressRef.current({ item: 'saved', value: 'sabc' })).toBeUndefined())
     expect(s.sent).toContainEqual({ t: 'go', url: 'https://github.com/Jalez/kehikko/issues' })
   })
 
-  test('picking an issue on the canvas opens its page, from the host’s tracker reading', async () => {
+  journey('I select an issue', 'its tracker page opens', async function* () {
     const s = fakeStream()
     const h = host()
     const { rerender } = render(<Browser host={h} api={fakeApi()} makeStream={s.make} />)
     await act(async () => rerender(<Browser host={{ ...h, selection: ['gh#41'] }} api={fakeApi()} makeStream={s.make} />))
+    yield
     await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: 'https://github.com/Jalez/kehikko/pull/41' }))
     expect(h.said[0]).toEqual(['tracker.get', { refs: ['gh#41'] }])
   })
 
-  test('with following stopped, a pick opens nothing', async () => {
+  journey('I stop following issues', 'a selection leaves the page alone', async function* () {
     const s = fakeStream()
     const h = host({ kept: { follow: false } })
     const { rerender } = render(<Browser host={h} api={fakeApi()} makeStream={s.make} />)
     await act(async () => rerender(<Browser host={{ ...h, selection: ['gh#41'] }} api={fakeApi()} makeStream={s.make} />))
     await new Promise((r) => setTimeout(r, 20))
+    yield
     expect(s.sent.some((m) => m.t === 'go')).toBe(false)
   })
 
-  test('arriving at a place restores the address remembered there', async () => {
+  journey('I return to a space', 'the remembered address opens', async function* () {
     const s = fakeStream()
     const asked: string[] = []
     const api = fakeApi({
@@ -166,6 +172,7 @@ describe('the page', () => {
       },
     })
     render(<Browser host={host({ parts: [{ id: 'p1', heading: 'One', refs: [], picked: true }], space: { path: [{ id: 'browser' }, { id: 'p1' }] } })} api={api} makeStream={s.make} />)
+    yield
     await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: 'https://example.org/remembered' }))
     /* The space's instance key (protocol 2.133.0): no kehikko in it. */
     expect(asked[0]).toBe('browser/p1:kehikot.browser')
@@ -200,7 +207,7 @@ describe('the page', () => {
     expect(api.recorded[0]).toEqual(['/work/kehikko', 'browser:kehikot.browser', 'https://github.com/x', 'X'])
   })
 
-  test('an address handed to the canvas opens once, says who asked, and can be saved', async () => {
+  journey('another module hands over an address', 'it opens once', async function* () {
     const s = fakeStream()
     const saves: unknown[] = []
     const api = fakeApi({
@@ -214,6 +221,7 @@ describe('the page', () => {
     const h = host({ remember: (kept: Kept) => void remembered.push(kept) })
     const { rerender } = render(<Browser host={h} api={api} makeStream={s.make} />)
     await act(async () => rerender(<Browser host={{ ...h, address: handed }} api={api} makeStream={s.make} />))
+    yield
     await waitFor(() => expect(s.sent).toContainEqual({ t: 'go', url: 'https://example.com/design' }))
     expect(screen.getByTestId('said').textContent).toContain('Opened “Design”, handed over by kehikot.example.')
     expect(remembered).toContainEqual({ addressAt: 't1' })
@@ -249,10 +257,11 @@ describe('the page', () => {
     expect(s.sent).not.toContainEqual({ t: 'go', url: 'https://example.org/remembered' })
   })
 
-  test('a failed start says why and offers to try again', () => {
+  journey('Browser fails to start', 'I can retry', function* () {
     const s = fakeStream()
     render(<Browser host={host()} api={fakeApi()} makeStream={s.make} />)
     act(() => s.events().status?.({ state: 'failed', why: 'No Chromium to run.', endpoint: null }))
+    yield
     expect(screen.getByTestId('starting').textContent).toContain('No Chromium to run.')
   })
 })
@@ -293,3 +302,5 @@ describe('the Playwright endpoint panel: told, never asks on a clock', () => {
     }
   })
 })
+
+runJourneys()

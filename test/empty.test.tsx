@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
@@ -5,6 +6,8 @@ import { Browser } from './hosted.tsx'
 import type { Api } from '../src/wire/api.ts'
 import type { Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host, Kept } from '../src/wire/use-kehikot.ts'
+
+const { journey: scenario, runJourneys } = journeys('empty.test.tsx.feature')
 
 /* The person's report: switching to a space with nothing shown kept the previous space's page up. Each
    place holds its own page; one that holds none shows the empty space, and coming back restores the page. */
@@ -146,7 +149,7 @@ describe('switching to a place with nothing shown', () => {
     expect(screen.queryByTestId('reading-place')).toBeNull()
   })
 
-  test('the empty space offers what was used nearby, the running dev servers and recent pages, each one press', async () => {
+  scenario('I open an empty space', 'nearby pages and local servers are offered', async function* () {
     const s = fakeStream()
     const api = fakeApi('none', {
       suggest: () =>
@@ -158,6 +161,7 @@ describe('switching to a place with nothing shown', () => {
     })
     render(<Browser host={host({ space: space('thesis', 'results') })} api={api} makeStream={s.make} />)
     act(() => s.events().status?.({ state: 'ready', why: null, endpoint: null }))
+    yield
     await waitFor(() => expect(screen.getByTestId('offer-nearby').textContent).toContain('Method notes'))
     expect(screen.getByTestId('offer-servers').textContent).toContain('localhost:5173')
     expect(screen.getByTestId('offer-servers').textContent).toContain('from the dev script')
@@ -166,3 +170,5 @@ describe('switching to a place with nothing shown', () => {
     expect(s.sent).toContainEqual({ t: 'go', url: 'https://example.org/method' })
   })
 })
+
+runJourneys()

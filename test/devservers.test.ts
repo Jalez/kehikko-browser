@@ -1,7 +1,10 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { MAX_PORTS, namedPorts, runningDevServers } from '../devservers.ts'
+
+const { journey, runJourneys } = journeys('devservers.test.ts.feature')
 
 const files = (map: Record<string, string>) => (file: string) => map[file.replace(/^\/p\//, '')] ?? null
 
@@ -25,14 +28,17 @@ describe('the project’s dev servers, for the empty space', () => {
     expect(namedPorts('/p', files({ 'package.json': JSON.stringify({ scripts: many }) }))).toHaveLength(MAX_PORTS)
   })
 
-  test('offers the ones that answer, and leaves out this module’s own', async () => {
+  journey('I check local development servers', 'only responsive servers appear', async function* () {
     const asked: string[] = []
     const dir = join(import.meta.dir, '..')
     const got = await runningDevServers(dir, [5173], async (port, host) => {
       asked.push(`${host}:${port}`)
       return port !== 5173
     })
+    yield
     expect(asked.some((one) => one.endsWith(':5173'))).toBe(false)
     expect(got.every((one) => one.url.startsWith('http://localhost:'))).toBe(true)
   })
 })
+
+runJourneys()
