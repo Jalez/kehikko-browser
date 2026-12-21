@@ -1,6 +1,9 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 
 import { MAX_SAVED, addSaved, findSaved, readList, removeSaved, renameSaved, type Saved } from '../src/lib/saved.ts'
+
+const { journey, runJourneys } = journeys('saved.test.ts.feature')
 
 const now = new Date('2026-10-19T10:00:00.000Z')
 let n = 0
@@ -46,9 +49,10 @@ describe('saved addresses', () => {
     for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
   })
 
-  test('rename and remove, and the sentences when they cannot', () => {
+  journey('I rename and remove saved addresses', 'the list reflects both changes', function* () {
     const list = add(add([], 'https://a.example/', 'A'), 'https://b.example/', 'B')
     const a = list[0]!
+    yield
     expect(renameSaved(list, a.id, 'B')).toEqual({ ok: false, why: 'Another saved address is already called "B".' })
     const renamed = renameSaved(list, a.id, 'Alpha')
     expect(renamed.ok && renamed.list[0]!.name).toBe('Alpha')
@@ -76,3 +80,5 @@ describe('saved addresses', () => {
     expect(readList({ not: 'a list' })).toEqual([])
   })
 })
+
+runJourneys()

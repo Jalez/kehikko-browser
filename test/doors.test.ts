@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,8 @@ import { profileDir } from '../browser/engine.ts'
 import { fenced } from '../browser/stream.ts'
 import { MANIFEST, TICKET, answer } from '../doors.ts'
 import { ID } from '../manifest.ts'
+
+const { journey, runJourneys } = journeys('doors.test.ts.feature')
 
 const project = mkdtempSync(join(tmpdir(), 'kehikko-browser-doors-'))
 afterAll(() => rmSync(project, { recursive: true, force: true }))
@@ -116,8 +119,9 @@ describe('the MCP door', () => {
     expect(got.text).toContain('http and https')
   })
 
-  test('addresses are saved, listed and refused through the door', async () => {
+  journey('an agent saves project addresses', 'the list includes valid addresses', async function* () {
     const saved = await tool('save_address', { project, name: 'Staging', url: 'https://staging.example.org/' })
+    yield
     expect(saved.isError).toBe(false)
     const listed = await tool('list_addresses', { project })
     expect(listed.text).toContain('Staging')
@@ -153,3 +157,5 @@ describe('the browser’s machine-level places', () => {
     expect(fenced({ host: '127.0.0.1:8020' }, 8020).ok).toBe(false)
   })
 })
+
+runJourneys()

@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
@@ -8,6 +9,8 @@ import { FOOT, footerItems } from '../src/lib/footer.ts'
 import type { Api } from '../src/wire/api.ts'
 import type { PageState, Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host, Kept } from '../src/wire/use-kehikot.ts'
+
+const { journey, runJourneys } = journeys('footer.test.tsx.feature')
 
 /**
  * The old top bar's buttons, in the footer the host draws (protocol 2.38.0) when it says it draws
@@ -164,7 +167,7 @@ describe('the page', () => {
     expect(screen.getByTestId('address-row')).toBeDefined()
   })
 
-  test('Enter in the footer field opens the address as the old bar did; a bad one is refused with why', async () => {
+  journey('I enter an address in the footer', 'the viewer opens it', async function* () {
     const s = fakeStream()
     const { h, last } = host({ footerKinds: [...FOOTER_KINDS] })
     const pressRef = { current: (_: { item: string; value?: string | boolean; text?: string }) => undefined as string | void }
@@ -174,8 +177,10 @@ describe('the page', () => {
     act(() => {
       said = pressRef.current({ item: FOOT.ADDRESS, text: 'github.com/Jalez/kehikko' })
     })
+    const navigation = s.sent.at(-1)
+    yield
     expect(said).toBeUndefined()
-    expect(s.sent[s.sent.length - 1]).toEqual({ t: 'go', url: 'https://github.com/Jalez/kehikko' })
+    expect(navigation).toEqual({ t: 'go', url: 'https://github.com/Jalez/kehikko' })
     /* The field shows what is being opened at once. */
     await waitFor(() => expect(last().find((one) => one.id === FOOT.ADDRESS)).toMatchObject({ value: 'https://github.com/Jalez/kehikko' }))
     const before = s.sent.length
@@ -197,14 +202,16 @@ describe('the page', () => {
     }
   })
 
-  test('a footer press is the old button’s: back, forward, reload, and stop while loading', async () => {
+  journey('I press footer navigation controls', 'the page receives the matching navigation', async function* () {
     const s = fakeStream()
     const { h, last } = host()
     const pressRef = { current: (_: { item: string; value?: string | boolean }) => undefined as string | void }
     render(<Browser host={h} api={fakeApi()} makeStream={s.make} pressRef={pressRef} />)
     act(() => s.events().page?.(state({ canForward: true })))
     for (const item of [FOOT.BACK, FOOT.FORWARD, FOOT.RELOAD]) expect(pressRef.current({ item })).toBeUndefined()
-    expect(s.sent.filter((m) => m.t !== 'place')).toEqual([{ t: 'back' }, { t: 'forward' }, { t: 'reload' }])
+    const actions = s.sent.filter((m) => m.t !== "place")
+    yield
+    expect(actions).toEqual([{ t: 'back' }, { t: 'forward' }, { t: 'reload' }])
     act(() => s.events().page?.(state({ loading: true })))
     await waitFor(() => expect(last().some((one) => one.id === FOOT.STOP)).toBe(true))
     expect(pressRef.current({ item: FOOT.STOP })).toBeUndefined()
@@ -220,3 +227,5 @@ describe('the page', () => {
     expect(s.shown).toEqual([true, false, true])
   })
 })
+
+runJourneys()

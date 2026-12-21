@@ -323,7 +323,7 @@ export class Engine {
   /** The running browser, started on first use. Rejects with a sentence a person can act on. */
   async ready(): Promise<BrowserContext> {
     if (this.ended) throw new Error('Browser is stopping.')
-    if (this.context) return this.context
+    /* The context exists before the first page is focused. All callers share the full startup. */
     if (!this.starting) {
       this.starting = (this.native ? this.attachNative(this.native) : this.launch()).then(
         (context) => {

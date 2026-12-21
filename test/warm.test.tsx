@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { FooterItem, HeaderItem } from 'kehikot-module-protocol'
@@ -7,6 +8,8 @@ import { FOOT, NEWER_LABEL } from '../src/lib/footer.ts'
 import type { Api } from '../src/wire/api.ts'
 import type { Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
+
+const { journey, runJourneys } = journeys('warm.test.tsx.feature')
 
 /* Pages kept ready, from the page's side: the engine shows a kept place's page at once, and the page
    then asks nothing, opens nothing and blanks nothing. */
@@ -97,13 +100,14 @@ function host(over: Partial<Host> = {}) {
 const at = (id: string) => ({ space: { path: [{ id: 'thesis', name: 'Thesis' }, { id, name: id }], picked: [] } })
 
 describe('a place kept ready', () => {
-  test('going back shows the kept page at once: no memory read, no navigation, no blank, no empty space', async () => {
+  journey('I return to a kept page', 'it appears without navigating', async function* () {
     const kept = new Set<string>()
     const e = engine(kept)
     const read: string[] = []
     const api = fakeApi(read)
     const { h } = host(at('method'))
     const view = render(<Browser host={h} api={api} makeStream={e.make} />)
+    yield
     await waitFor(() => expect(e.sent).toContainEqual({ t: 'go', url: PAGE }))
     act(() => e.events().page?.(page(PAGE)))
     act(() => e.events().frame?.({ data: '', width: 1, height: 1 }))
@@ -135,11 +139,12 @@ describe('a place kept ready', () => {
 })
 
 describe('what the footer says about a kept page, only when it matters', () => {
-  test('nothing by default; a newer version over typed input offers Reload, and pressing it reloads', async () => {
+  journey('a newer page is available while I type', 'I can choose whether to reload', async function* () {
     const e = engine(new Set())
     const { h, footers } = host(at('method'))
     const pressRef = { current: (_: { item: string }) => undefined as string | void }
     render(<Browser host={h} api={fakeApi([])} makeStream={e.make} pressRef={pressRef as never} />)
+    yield
     await waitFor(() => expect(e.sent.some((m) => m.t === 'place')).toBe(true))
     act(() => e.events().page?.(page(PAGE)))
     await waitFor(() => expect(footers.length).toBeGreaterThan(0))
@@ -172,3 +177,5 @@ describe('what the footer says about a kept page, only when it matters', () => {
     await waitFor(() => expect(headers.at(-1)!.find((one) => one.id === 'as-is')).toMatchObject({ checked: true }))
   })
 })
+
+runJourneys()

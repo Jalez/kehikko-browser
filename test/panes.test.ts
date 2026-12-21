@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 
 import type { SharedAddress } from 'kehikot-module-protocol'
@@ -9,6 +10,8 @@ import { frameMessage, readFrame } from '../src/lib/frame.ts'
 import { addressToOpen } from '../src/lib/handed.ts'
 import { TABS_UNDER, groupsOf, layoutOf, paneTitle, panesFrom } from '../src/lib/panes.ts'
 import { ID } from '../manifest.ts'
+
+const { journey, runJourneys } = journeys('panes.test.ts.feature')
 
 /** Panes (protocol 2.166.0): one page per sender and slot, side by side, each its own. */
 
@@ -31,8 +34,9 @@ describe('which panes', () => {
     expect(asks.map((one) => one.key)).toEqual(['kehikot.try/view-0', 'kehikot.try/view-1'])
   })
 
-  test('a pane the person closed stays closed until its sender hands over a newer address for that slot', () => {
+  journey('I close a slotted page', 'the pane stays closed', function* () {
     const list = [slotted('view-0', 'http://127.0.0.1:5281/', 1)]
+    yield
     expect(panesFrom(list, { 'kehikot.try/view-0': at(1) }, ID)).toEqual([])
     expect(panesFrom([slotted('view-0', 'http://127.0.0.1:5281/', 2)], { 'kehikot.try/view-0': at(1) }, ID).length).toBe(1)
   })
@@ -135,3 +139,5 @@ describe('on the socket', () => {
     expect(seen).toBe(0)
   })
 })
+
+runJourneys()

@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
@@ -9,6 +10,8 @@ import { appendEntry, ConsoleView, filterEntries, Posting } from '../src/view/pa
 import type { Api } from '../src/wire/api.ts'
 import type { ConsoleEntry, Stream, StreamEvents } from '../src/wire/stream.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
+
+const { journey, runJourneys } = journeys('views.test.tsx.feature')
 
 afterEach(cleanup)
 
@@ -31,11 +34,12 @@ describe('the Console view', () => {
     expect(lines.textContent).toContain('https://app.test/main.js:3:9')
   })
 
-  test('filters by level, and debug starts hidden', () => {
+  journey('I filter the console', 'the chosen levels are visible', function* () {
     render(
       <ConsoleView entries={[entry(1, 'error', 'bad'), entry(2, 'warn', 'meh'), entry(3, 'debug', 'noise')]} dropped={0} onClear={() => {}} onDevtools={() => {}} onClose={() => {}} />,
     )
     const shown = () => Array.from(screen.getByTestId('console-lines').querySelectorAll('li')).map((li) => li.getAttribute('data-level'))
+    yield
     expect(shown()).toEqual(['error', 'warn'])
     fireEvent.click(screen.getByRole('button', { name: /Warnings/ }))
     expect(shown()).toEqual(['error'])
@@ -43,9 +47,10 @@ describe('the Console view', () => {
     expect(shown()).toEqual(['error', 'debug'])
   })
 
-  test('Clear and Open DevTools are the person’s buttons', () => {
+  journey('I use Clear and Open DevTools', 'the console sends the requested actions', function* () {
     const pressed: string[] = []
     render(<ConsoleView entries={[]} dropped={0} onClear={() => pressed.push('clear')} onDevtools={() => pressed.push('devtools')} onClose={() => {}} />)
+    yield
     expect(screen.getByTestId('console-empty').textContent).toContain('nothing yet')
     fireEvent.click(screen.getByRole('button', { name: 'Clear the console' }))
     fireEvent.click(screen.getByRole('button', { name: /Open DevTools/ }))
@@ -189,3 +194,5 @@ describe('View › Show', () => {
     expect(screen.getByTestId('posting').textContent).toContain('Posted to https://github.com/o/r/pull/12')
   })
 })
+
+runJourneys()

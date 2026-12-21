@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,8 @@ import { readRun } from '../src/lib/runs.ts'
 import { descriptionBlock, newSet, NOT_APPROVED, postPlan, readSet, refSlug, shotFile, withBlock, BLOCK_START } from '../src/lib/shots.ts'
 import { fakeEngine } from './fake-engine.ts'
 
+const { journey, runJourneys } = journeys('records.test.ts.feature')
+
 const project = mkdtempSync(join(tmpdir(), 'kehikko-browser-records-'))
 afterAll(() => rmSync(project, { recursive: true, force: true }))
 const browserDir = join(project, '.kehikot', 'browser')
@@ -17,10 +20,11 @@ const textOf = (content: { type: string; text?: string }[]) => content.map((c) =
 const idIn = (said: string) => /\b(\d{8}-\d{6}-[a-z0-9]{4})\b/.exec(said)![1]!
 
 describe('a walkthrough record', () => {
-  test('a start, steps with screenshots, and an end with a numbered list, under .kehikot/browser/walkthroughs/<id>/', async () => {
+  journey('I record a walkthrough', 'steps and screenshots remain available', async function* () {
     const { engine } = fakeEngine()
     const id = idIn(textOf(await call('walkthrough_start', { project, goal: 'Sign in and open settings' }, engine)))
     const step = textOf(await call('walkthrough_step', { project, id, title: 'Click Sign in', why: 'the dashboard is behind the login' }, engine))
+    yield
     expect(step).toContain('Step 1 recorded')
     await call('walkthrough_step', { project, id, title: 'Open Settings', why: 'the goal' }, engine)
     const ended = textOf(await call('walkthrough_end', { project, id, outcome: 'taken-over' }, engine))
@@ -58,7 +62,7 @@ describe('a walkthrough record', () => {
 })
 
 describe('a repro’s evidence', () => {
-  test('each step keeps the action, the result, a screenshot, and what the console and network said since the step before', async () => {
+  journey('I record a reproduction', 'the step includes its action and result', async function* () {
     const { engine, console } = fakeEngine('https://app.test/cart')
     console.add({ kind: 'console', level: 'error', text: 'before the repro', source: null, page: '' })
     const id = idIn(textOf(await call('repro_start', { project, ref: 'gh#41', title: 'Cart total is NaN' }, engine)))
@@ -66,6 +70,7 @@ describe('a repro’s evidence', () => {
     console.add({ kind: 'exception', level: 'error', text: 'TypeError: price is undefined', source: 'https://app.test/cart.js:9:1', page: '' })
     console.add(requestSaid({ url: 'https://app.test/api/price', method: 'GET', status: 500, page: '' })!)
     const first = textOf(await call('repro_step', { project, id, action: 'Add a book to the cart', expected: 'Total 12 €', result: 'Total NaN' }, engine))
+    yield
     expect(first).toContain('failed requests: 1')
     await call('repro_step', { project, id, action: 'Reload', result: 'Still NaN' }, engine)
     const ended = textOf(await call('repro_end', { project, id, verdict: 'reproduced', summary: 'The price request fails and the total shows NaN.' }, engine))
@@ -128,8 +133,9 @@ describe('before and after', () => {
     expect(captured).toHaveLength(0)
   })
 
-  test('nothing is posted without the person’s OK, and no tool can give it', async () => {
+  journey('an agent tries to post comparison pictures without approval', 'the tracker receives nothing', async function* () {
     const { engine } = fakeEngine()
+    yield
     expect(tools().some((t) => /approve|ok/i.test(t.name))).toBe(false)
     await expect(call('shots_post_plan', { project, ref }, engine)).rejects.toThrow(NOT_APPROVED)
     await expect(call('shots_post_body', { project, ref, current: 'desc' }, engine)).rejects.toThrow(NOT_APPROVED)
@@ -164,8 +170,9 @@ describe('before and after', () => {
     await expect(call('shots_post_plan', { project, ref, change: 'gh:octo/app#12' }, engine)).rejects.toThrow(NOT_APPROVED)
   })
 
-  test('the page’s press, with its ticket, is the other way to say OK', async () => {
+  journey('I approve comparison pictures in the page', 'the ticketed action authorizes posting', async function* () {
     const reply = await answer('POST', '/api/shots/approve', new URLSearchParams(), { projectPath: project, ref }, TICKET)
+    yield
     expect(reply?.status).toBe(200)
     expect((reply?.body as { set: { approved: { via: string } } }).set.approved.via).toBe('page')
   })
@@ -186,8 +193,9 @@ describe('before and after', () => {
 })
 
 describe('the other skill tools', () => {
-  test('show_view asks the person’s page; open_ref opens the forge page from the project’s remotes', async () => {
+  journey('an agent opens a reference', 'Browser requests the corresponding view or page', async function* () {
     const { engine, shown, navigated } = fakeEngine()
+    yield
     expect(textOf(await call('show_view', { view: 'shots', id: 'gh#12' }, engine))).toContain('show shots')
     expect(shown).toEqual([['shots', 'gh#12']])
     await expect(call('show_view', { view: 'files' }, engine)).rejects.toThrow()
@@ -196,10 +204,11 @@ describe('the other skill tools', () => {
     expect(opened).toContain('pull request 93 of Jalez/kehikko')
   })
 
-  test('console_log and network_failures read the one buffer', async () => {
+  journey('an agent inspects errors', 'console and network failures come from the same record', async function* () {
     const { engine, console } = fakeEngine()
     console.add({ kind: 'console', level: 'warn', text: 'deprecated', source: 'https://a.test/x.js:1:1', page: '' })
     console.add(requestSaid({ url: 'https://a.test/api', method: 'GET', status: 0, failure: 'net::ERR_FAILED', page: '' })!)
+    yield
     expect(textOf(await call('console_log', { levels: ['warn'] }, engine))).toContain('WARN deprecated')
     const failed = textOf(await call('network_failures', {}, engine))
     expect(failed).toContain('net::ERR_FAILED')
@@ -216,3 +225,5 @@ describe('the other skill tools', () => {
     expect(reply?.status).toBe(405)
   })
 })
+
+runJourneys()

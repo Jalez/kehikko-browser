@@ -48,7 +48,10 @@ export function EmptySpace({
   }, [api, projectPath, placeKey])
 
   useEffect(() => {
-    if (typeof document !== 'undefined' && document.hasFocus()) field.current?.focus()
+    if (typeof document === 'undefined' || !document.hasFocus()) return
+    /* Startup can finish while someone is typing in the toolbar. Blurring it discards the draft. */
+    if (document.activeElement instanceof HTMLInputElement) return
+    field.current?.focus()
   }, [placeKey])
 
   const groups: { id: string; title: string; items: { url: string; label: string; detail: string | null }[] }[] = [
